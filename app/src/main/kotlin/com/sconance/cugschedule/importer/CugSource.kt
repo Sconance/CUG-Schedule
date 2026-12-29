@@ -4,7 +4,6 @@ import com.sconance.cugschedule.contract.*
 import org.json.JSONObject
 import java.time.DayOfWeek
 
-const val CUG_GRID = "https://jwgl.cug.edu.cn/jwglxt/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151&layout=default"
 const val CUG_PORTAL = "https://i.cug.edu.cn/"
 
 // Return only the visible timetable fields. Never read forms, headers or cookies.

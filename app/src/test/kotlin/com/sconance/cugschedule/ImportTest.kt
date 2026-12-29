@@ -122,7 +122,7 @@ class ImportTest {
     }
 
     @Test fun rejectsUntrustedNavigationAndInvalidFiles() = runTest {
-        assertEquals("jwgl.cug.edu.cn", schoolHost(CUG_GRID))
+        assertEquals("jwgl.cug.edu.cn", schoolHost("https://jwgl.cug.edu.cn/"))
         assertNull(schoolHost("https://jwgl.cug.edu.cn.example.org/"))
         assertNull(schoolHost("http://jwgl.cug.edu.cn/"))
         assertNull(schoolHost("https://evil.example@jwgl.cug.edu.cn/"))

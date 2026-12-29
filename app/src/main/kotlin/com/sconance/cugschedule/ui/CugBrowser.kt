@@ -6,7 +6,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.sconance.cugschedule.importer.*
@@ -15,21 +17,52 @@ import com.sconance.cugschedule.importer.*
 @Composable
 internal fun CugBrowser(onClose: () -> Unit, onExtract: (CugSource) -> Unit) {
     var web by remember { mutableStateOf<WebView?>(null) }
-    var message by remember { mutableStateOf("登录门户并进入教务系统，再点「个人课表」查询") }
     var host by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var progress by remember { mutableIntStateOf(0) }
+    var menu by remember { mutableStateOf(false) }
+    var layout by remember { mutableStateOf(PageLayout.AUTO) }
     val back = {
         val view = web
         if (view != null && view.canGoBack()) view.goBack() else onClose()
     }
     BackHandler { back() }
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = back) { Text("返回") }
-            TextButton(onClick = { web?.loadUrl(CUG_PORTAL) }) { Text("信息门户") }
-            TextButton(onClick = { web?.loadUrl(CUG_GRID) }) { Text("个人课表") }
+            Text(host, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Box {
+                TextButton(onClick = { menu = true }) { Text("更多") }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    PageLayout.entries.forEach { option ->
+                        DropdownMenuItem(text = {
+                            Text(if (option == layout) "✓ " + option.label else option.label)
+                        }, onClick = {
+                            menu = false
+                            layout = option
+                            web?.fitPage(option)
+                        })
+                    }
+                    HorizontalDivider()
+                    DropdownMenuItem(text = { Text("重置缩放") }, onClick = {
+                        menu = false
+                        web?.fitPage(layout)
+                    })
+                    DropdownMenuItem(text = { Text("刷新") }, onClick = {
+                        menu = false
+                        web?.reload()
+                    })
+                    DropdownMenuItem(text = { Text("返回信息门户") }, onClick = {
+                        menu = false
+                        web?.loadUrl(CUG_PORTAL)
+                    })
+                }
+            }
             TextButton(onClick = onClose) { Text("关闭") }
         }
-        Text(host, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall)
+        if (progress < 100) LinearProgressIndicator(progress = { progress / 100f },
+            modifier = Modifier.fillMaxWidth())
         AndroidView(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             factory = { context ->
@@ -41,28 +74,42 @@ internal fun CugBrowser(onClose: () -> Unit, onExtract: (CugSource) -> Unit) {
                         allowFileAccess = false
                         allowContentAccess = false
                         mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                        // Request the full timetable grid instead of the compact mobile view.
-                        userAgentString = userAgentString.replace(" Mobile", "")
                         useWideViewPort = true
                         loadWithOverviewMode = true
+                        setSupportZoom(true)
                         builtInZoomControls = true
                         displayZoomControls = false
+                        textZoom = 100
+                        setSupportMultipleWindows(false)
+                    }
+                    addOnLayoutChangeListener { v, l, _, r, _, oldL, _, oldR, _ ->
+                        if (oldR > oldL && r - l != oldR - oldL) v.post {
+                            if (web === v && progress == 100) web?.fitPage(layout)
+                        }
+                    }
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onProgressChanged(view: WebView, value: Int) {
+                            if (web === view) progress = value
+                        }
                     }
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                            if (!request.isForMainFrame) return false
-                            if (schoolHost(request.url.toString()) != null) return false
-                            message = "仅支持学校 HTTPS 页面，请从信息门户进入"
+                            if (!request.isForMainFrame || schoolHost(request.url.toString()) != null) return false
+                            error = "仅支持学校 HTTPS 页面，请从信息门户进入"
                             return true
                         }
                         override fun onPageStarted(view: WebView, url: String, icon: android.graphics.Bitmap?) {
+                            error = null
                             host = schoolHost(url).orEmpty()
                             if (host.isEmpty()) view.stopLoading()
-                            else message = if (host == "jwgl.cug.edu.cn") "查询学期并选表格视图，未登录请先进入信息门户"
-                                else "登录门户并进入教务系统，再点「个人课表」查询"
                         }
-                        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                            if (request.isForMainFrame) message = "连接失败，请检查网络后点「信息门户」重试"
+                        override fun onPageFinished(view: WebView, url: String) {
+                            if (web !== view || error != null || view.url != url) return
+                            host = schoolHost(url).orEmpty()
+                            if (host.isNotEmpty()) view.fitPage(layout)
+                        }
+                        override fun onReceivedError(view: WebView, request: WebResourceRequest, e: WebResourceError) {
+                            if (request.isForMainFrame) error = "连接失败，请检查网络或从更多菜单返回信息门户"
                         }
                     }
                     loadUrl(CUG_PORTAL)
@@ -70,21 +117,27 @@ internal fun CugBrowser(onClose: () -> Unit, onExtract: (CugSource) -> Unit) {
             },
             onRelease = { web = null; it.stopLoading(); it.destroy() }
         )
-        Text(message, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
-        Button(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            onClick = {
-                val view = web ?: return@Button
-                if (schoolHost(view.url) != "jwgl.cug.edu.cn") {
-                    message = "请登录后点击上方「个人课表」并查询"
-                    return@Button
-                }
-                view.evaluateJavascript(GRID_SCRIPT) { json ->
-                    if (web !== view || schoolHost(view.url) != "jwgl.cug.edu.cn") return@evaluateJavascript
-                    if (json.isNullOrBlank() || json == "null") message = "请打开学生个人课表，查询后选择表格视图"
-                    else onExtract(CugSource(json))
-                }
+        error?.let { message ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 12.dp)) {
+                Text(message, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { web?.reload() }) { Text("重试") }
             }
-        ) { Text("导入当前课表") }
+        }
+        if (host == "jwgl.cug.edu.cn") {
+            Button(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                enabled = progress == 100,
+                onClick = {
+                    val view = web ?: return@Button
+                    if (schoolHost(view.url) != "jwgl.cug.edu.cn") return@Button
+                    view.evaluateJavascript(GRID_SCRIPT) { json ->
+                        if (web !== view || schoolHost(view.url) != "jwgl.cug.edu.cn") return@evaluateJavascript
+                        if (json.isNullOrBlank() || json == "null")
+                            error = "请在教务系统内查询课表并选择表格视图"
+                        else onExtract(CugSource(json))
+                    }
+                }
+            ) { Text("导入当前课表") }
+        }
     }
 }
