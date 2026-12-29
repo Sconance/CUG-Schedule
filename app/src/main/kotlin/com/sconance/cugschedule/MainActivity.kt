@@ -9,8 +9,9 @@ import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
-import androidx.compose.material3.MaterialTheme
+import com.sconance.cugschedule.ui.CugTheme
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -30,9 +31,12 @@ class MainActivity : ComponentActivity() {
                     DemoScheduleRepository(
                         LocalCampusSettings(applicationContext),
                         LocalTermSettings(applicationContext),
-                        LocalCourseStore(filesDir, showSamples = BuildConfig.DEBUG),
+                        LocalCourseStore(filesDir, showSamples = BuildConfig.DEBUG, seedSamples = false),
                         LocalCatalogSettings(applicationContext, BuildConfig.DEBUG)
-                    )
+                    ),
+                    initialTableId = getSharedPreferences("general", MODE_PRIVATE).let {
+                        if (it.getBoolean("restoreLast", false)) it.getString("lastTable", null) else null
+                    }
                 )
             }
         }
@@ -62,7 +66,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val state by model.state.collectAsStateWithLifecycle()
-            MaterialTheme { ImportHost(state, model::dispatch, model::weekForConflictCheck) }
+            LaunchedEffect(state.activeTableId) {
+                state.activeTableId?.let { id ->
+                    getSharedPreferences("general", MODE_PRIVATE).edit().putString("lastTable", id).apply()
+                }
+            }
+            CugTheme { ImportHost(state, model::dispatch, model::weekForConflictCheck) }
         }
     }
 }

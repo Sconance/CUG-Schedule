@@ -1,78 +1,102 @@
-package com.sconance.cugschedule.ui
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 
+package com.sconance.cugschedule.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import com.sconance.cugschedule.contract.*
 import com.sconance.cugschedule.presentation.*
 
 private enum class Operation(val label: String) {
-    CREATE("新建课表"), COPY("复制"), RENAME("重命名"), DELETE("删除")
+    CREATE("新建课表"), COPY("复制课表"), DELETE("删除课表")
 }
-
 @Composable
-internal fun TableManager(state: ScheduleUiState, send: (ScheduleAction) -> Unit, close: () -> Unit) {
+internal fun TableManager(state: ScheduleUiState, send: (ScheduleAction) -> Unit,
+                          initialDetailId: String? = null, close: (Boolean) -> Unit) {
+    var detailId by rememberSaveable { mutableStateOf(initialDetailId) }
     var op by remember { mutableStateOf<Operation?>(null) }
-    var source by remember { mutableStateOf<Timetable?>(null) }
+    var pendingSave by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf(false) }
     val busy = state.tableResult == TableResult.Saving
-    fun choose(action: Operation?, table: Timetable? = null) {
-        if (busy) return
-        send(ScheduleAction.ClearTableResult)
-        source = table
-        op = action
+    val detail = state.catalog.tables.find { it.id == detailId }
+    fun back() {
+        if (!busy) {
+            send(ScheduleAction.ClearTableResult)
+            if (detailId != null) { detailId = null; saved = false } else close(false)
+        }
+    }
+    fun choose(action: Operation?) {
+        if (!busy) { send(ScheduleAction.ClearTableResult); op = action }
     }
     LaunchedEffect(state.tableResult) {
-        if (state.tableResult is TableResult.Saved) {
-            val leave = op == Operation.CREATE || op == Operation.COPY
-            choose(null)
-            if (leave) close()
+        val result = state.tableResult as? TableResult.Saved ?: return@LaunchedEffect
+        when {
+            pendingSave -> { pendingSave = false; saved = true }
+            op == Operation.CREATE || op == Operation.COPY -> { detailId = result.id; saved = false }
+            op == Operation.DELETE -> { detailId = null; saved = false }
         }
+        op = null
+        send(ScheduleAction.ClearTableResult)
     }
-    BackHandler { if (!busy) close() }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Row {
-            TextButton(close, enabled = !busy) { Text("返回") }
-            TextButton({ choose(Operation.CREATE) }, enabled = !busy) { Text("＋ 新建课表") }
+    BackHandler { back() }
+    if (detail != null) key(detail.id, detail.name, detail.term, detail.campus, state.catalog.defaultId) {
+        TableSettings(state, detail, ::back,
+            { send(ScheduleAction.SelectTable(detail.id)); close(true) },
+            { choose(Operation.COPY) }, { choose(Operation.DELETE) }, saved) {
+            pendingSave = true
+            send(ScheduleAction.EditTable(it))
+        }
+    } else Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton({ close(false) }, enabled = !busy) { Text("‹ 返回") }
+            Spacer(Modifier.weight(1f))
+            FilledTonalButton({ choose(Operation.CREATE) }, enabled = !busy) { Text("＋ 新建") }
         }
         Text("课表管理", style = MaterialTheme.typography.headlineMedium)
+        Text("点击课表查看或修改完整设置。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (state.catalog.tables.isEmpty()) Text("暂无课表，请新建或从教务导入。")
         state.catalog.tables.forEach { table ->
+            val selected = table.id == state.activeTableId
             val default = table.id == state.catalog.defaultId
-            HorizontalDivider(Modifier.padding(vertical = 12.dp))
-            Text(table.name + if (table.id == state.activeTableId) " · 当前" else "", style = MaterialTheme.typography.titleMedium)
-            Text("${table.campus.label()} · ${table.term.startDate} · ${table.term.weekCount}周" + if (default) " · 默认" else "")
-            Row(Modifier.horizontalScroll(rememberScrollState())) {
-                TextButton({ send(ScheduleAction.SelectTable(table.id)); close() }, enabled = !busy) { Text("打开") }
-                if (!default) TextButton({ send(ScheduleAction.EditTable(TableEdit.SetDefault(table.id))) }, enabled = !busy) { Text("设为默认") }
-                for (action in listOf(Operation.RENAME, Operation.COPY, Operation.DELETE)) {
-                    TextButton({ choose(action, table) }, enabled = !busy) { Text(action.label) }
+            Card(onClick = { send(ScheduleAction.ClearTableResult); detailId = table.id; saved = false },
+                modifier = Modifier.fillMaxWidth(), enabled = !busy,
+                colors = CardDefaults.cardColors(containerColor = if (selected)
+                    MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(table.name, style = MaterialTheme.typography.titleLarge)
+                    Text(listOf(table.campus.label(), "${table.term.weekCount} 周", if (default) "默认" else "",
+                        if (selected) "当前" else "").filter { it.isNotBlank() }.joinToString(" · "))
+                    Text("${table.term.startsOn} – ${table.term.endsOn}", style = MaterialTheme.typography.bodySmall)
+                    Row {
+                        TextButton({ send(ScheduleAction.SelectTable(table.id)); close(true) }) { Text("打开") }
+                        TextButton({ detailId = table.id; saved = false }) { Text("详情与设置 ›") }
+                    }
                 }
             }
         }
-        if (op == null && state.tableResult is TableResult.Failed) Text("操作失败，请重试")
     }
     op?.let { action ->
-        val old = source
-        var name by remember(action) { mutableStateOf(when (action) {
-            Operation.RENAME -> old!!.name
-            Operation.COPY -> "${old!!.name} 副本"
-            else -> ""
-        }) }
-        var date by remember { mutableStateOf(state.term?.startDate ?: state.today.minusDays(state.today.dayOfWeek.value - 1L)) }
-        var weeks by remember { mutableStateOf((state.term?.weekCount ?: 20).toString()) }
-        var campus by remember { mutableStateOf(state.catalog.tables.find { it.id == state.activeTableId }?.campus ?: Campus.NANWANGSHAN) }
-        AlertDialog(onDismissRequest = { choose(null) }, title = { Text(action.label) }, text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (action == Operation.DELETE) Text("确认删除「${old!!.name}」及全部课程和调课记录？此操作无法撤销。独立考试表仍会保留。")
-                else OutlinedTextField(name, { name = it }, label = { Text("课表名称") }, singleLine = true)
-                if (action == Operation.COPY) Text("复制学期、校区、课程和调课记录。显示偏好和考试关联可单独设置。")
+        val old = detail
+        var name by remember(action, old?.id) { mutableStateOf(if (action == Operation.COPY) "${old?.name} 副本" else "") }
+        var date by remember(action) { mutableStateOf(state.term?.startDate ?: state.today.minusDays(state.today.dayOfWeek.value - 1L)) }
+        var weeks by remember(action) { mutableStateOf((state.term?.weekCount ?: 20).toString()) }
+        var campus by remember(action) { mutableStateOf(state.catalog.tables.find { it.id == state.activeTableId }?.campus ?: Campus.NANWANGSHAN) }
+        FormPageDialog(onDismissRequest = { choose(null) }, title = { Text(action.label) }, fullPage = action == Operation.CREATE, text = {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (action == Operation.DELETE) Text("确认删除「${old?.name}」及全部课程和调课记录？此操作无法撤销。独立考试表仍会保留。")
+                else OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("课表名称") }, singleLine = true)
+                if (action == Operation.COPY) Text("复制学期、校区、课程和调课记录。显示偏好和考试关联独立设置。")
                 if (action == Operation.CREATE) {
                     DateButton(date) { date = it }
-                    OutlinedTextField(weeks, { weeks = it.filter(Char::isDigit).take(3) }, label = { Text("总周数") }, singleLine = true)
-                    Row { Campus.entries.forEach { c -> FilterChip(campus == c, { campus = c }, { Text(c.label()) }) } }
+                    OutlinedTextField(weeks, { weeks = it.filter(Char::isDigit).take(3) }, Modifier.fillMaxWidth(), label = { Text("总周数") }, singleLine = true)
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Campus.entries.forEach { c -> FilterChip(campus == c, { campus = c }, { Text(c.label()) }) } }
                 }
                 (state.tableResult as? TableResult.Failed)?.let {
                     Text(if (it.issue == TableIssue.DUPLICATE_NAME) "已有同名课表" else "操作失败，请检查后重试",
@@ -80,11 +104,11 @@ internal fun TableManager(state: ScheduleUiState, send: (ScheduleAction) -> Unit
                 }
             }
         }, confirmButton = {
-            TextButton({
+            Button({
+                pendingSave = false
                 send(ScheduleAction.EditTable(when (action) {
                     Operation.CREATE -> TableEdit.Create(name, date, weeks.toInt(), campus)
                     Operation.COPY -> TableEdit.Copy(old!!.id, name)
-                    Operation.RENAME -> TableEdit.Rename(old!!.id, name)
                     Operation.DELETE -> TableEdit.Delete(old!!.id)
                 }))
             }, enabled = !busy && (action == Operation.DELETE || name.isNotBlank()) &&

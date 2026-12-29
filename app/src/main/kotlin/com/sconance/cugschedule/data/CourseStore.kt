@@ -42,7 +42,8 @@ internal class DemoCourses : CourseStore {
     override suspend fun edit(term: Term, campus: Campus, edit: CourseEdit) =
         data.getOrPut(term.timetableId) { mutableListOf() }.edit(edit, term, campus)
 }
-class LocalCourseStore(private val directory: File, private val showSamples: Boolean = false) : CourseStore {
+class LocalCourseStore(private val directory: File, private val showSamples: Boolean = false,
+                       private val seedSamples: Boolean = showSamples) : CourseStore {
     private companion object { val lock = Any() }
 
     private fun file(term: Term): File {
@@ -52,7 +53,7 @@ class LocalCourseStore(private val directory: File, private val showSamples: Boo
 
     private fun decode(term: Term): List<Course> {
         val file = file(term)
-        if (!file.exists()) return if (showSamples) samples() else emptyList()
+        if (!file.exists()) return if (seedSamples) samples() else emptyList()
         val rows = JSONArray(file.readText())
         return List(rows.length()) { i ->
             val row = rows.getJSONObject(i)

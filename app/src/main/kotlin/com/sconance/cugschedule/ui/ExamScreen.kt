@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.sconance.cugschedule.ui
 
 import androidx.activity.compose.BackHandler
@@ -10,6 +12,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.sconance.cugschedule.importer.*
 
 import androidx.compose.foundation.*
@@ -20,46 +27,60 @@ import com.sconance.cugschedule.data.*
 @Composable
 internal fun ExamScreen(active: Timetable?, tables: List<Timetable>, entries: List<ExamTable>,
                         loadWeek: suspend (String, Int) -> com.sconance.cugschedule.contract.WeekSchedule,
-                        save: (ExamTable) -> Unit, remove: (String) -> Unit, close: () -> Unit) {
+                        save: (ExamTable) -> Unit, remove: (String) -> Unit, initialImport: Boolean = false, initialExam: Exam? = null, close: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("exam-view", 0) }
     var weekly by remember { mutableStateOf(prefs.getBoolean("weekly", false)) }
+    var visibleColumns by remember { mutableStateOf(selectedExamColumns(prefs.getStringSet("visible-columns-v1", null))) }
+    var filter by remember { mutableStateOf(false) }
+    var headerMenu by remember { mutableStateOf(false) }
+    var tableMenu by remember { mutableStateOf(false) }
+    if (filter) ExamColumnFilter(visibleColumns.toSet(), { filter = false }) {
+        visibleColumns = selectedExamColumns(it)
+        prefs.edit().putStringSet("visible-columns-v1", visibleColumns.toSet()).apply()
+        filter = false
+    }
     fun mode(value: Boolean) {
         weekly = value
         prefs.edit().putBoolean("weekly", value).apply()
     }
-    var detail by remember { mutableStateOf(emptyList<Exam>()) }
-    var selected by remember { mutableStateOf(prefs.getString("selected", null)) }
-    LaunchedEffect(selected) { prefs.edit().putString("selected", selected).apply() }
+    val initialTable = entries.firstOrNull { initialExam != null && initialExam in it.rows && active?.id in it.targets }
+        ?: entries.firstOrNull { initialExam != null && initialExam in it.rows }
+    var detail by remember { mutableStateOf(listOfNotNull(initialExam)) }
+    val selectionKey = "selected:" + (active?.id ?: "independent")
+    var selected by remember(active?.id) { mutableStateOf(initialTable?.id ?: prefs.getString(selectionKey, null)) }
+    LaunchedEffect(selected) { prefs.edit().putString(selectionKey, selected).apply() }
     val current = entries.find { it.id == selected } ?: entries.find { active?.id in it.targets } ?: entries.firstOrNull()
     var preview by remember { mutableStateOf<List<Exam>?>(null) }
-    var browser by remember { mutableStateOf(false) }
+    var browser by remember { mutableStateOf(initialImport) }
     var editing by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var manual by remember { mutableStateOf(false) }
     var original by remember { mutableStateOf<Exam?>(null) }
     var removing by remember { mutableStateOf<Exam?>(null) }
+    var restoreDetail by remember { mutableStateOf<List<Exam>>(emptyList()) }
     if (manual) {
         val check = rememberConflictCheck()
-        ExamEditor(active, entries, current, original, { manual = false }) { changed, replacement ->
+        ExamEditor(active, entries, current, original, { manual = false; detail = restoreDetail; restoreDetail = emptyList() }) { changed, replacement ->
             check.run({ examConflicts(changed, original, replacement, entries, tables, loadWeek) }) {
                 save(changed)
                 selected = changed.id
                 manual = false
+                restoreDetail = emptyList()
             }
         }
         ConflictDialog(check)
         return
     }
     if (detail.isNotEmpty()) ExamDetail(detail, { detail = emptyList() },
-        { original = it; detail = emptyList(); manual = true },
-        { removing = it; detail = emptyList() })
+        { original = it; restoreDetail = detail; detail = emptyList(); manual = true },
+        { removing = it; restoreDetail = detail; detail = emptyList() })
     removing?.let { exam ->
-        if (current != null) AlertDialog(onDismissRequest = { removing = null },
+        if (current != null) AlertDialog(onDismissRequest = { removing = null; detail = restoreDetail; restoreDetail = emptyList() },
             title = { Text("删除这场考试？") },
             text = { Text("「${exam.name}」\n${exam.time}\n将从「${current.name}」及其关联课表中移除，保留考试表和其他考试。") },
-            confirmButton = { TextButton({ save(current.changeExam(exam, null)); removing = null }) { Text("确认删除") } },
-            dismissButton = { TextButton({ removing = null }) { Text("取消") } })
+            confirmButton = { TextButton({ save(current.changeExam(exam, null)); removing = null; restoreDetail = emptyList() }) { Text("确认删除") } },
+            dismissButton = { TextButton({ removing = null; detail = restoreDetail; restoreDetail = emptyList() }) { Text("取消") } })
     }
     val rows = preview ?: current?.rows.orEmpty()
     val back = { if (preview != null) preview = null else close() }
@@ -81,38 +102,81 @@ internal fun ExamScreen(active: Timetable?, tables: List<Timetable>, entries: Li
         confirmButton = { TextButton({ remove(current.id); deleting = false }) { Text("删除") } },
         dismissButton = { TextButton({ deleting = false }) { Text("取消") } })
     if (preview == null) {
+        val linked = tables.filter { current != null && it.id in current.targets }
+        val term = if (current == null) active?.term else
+            linked.find { it.id == active?.id }?.term ?: linked.firstOrNull()?.term
         MainPage(true, close) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("考试表", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    FilterChip(weekly, { mode(true) }, { Text("周视图") })
-                    Spacer(Modifier.width(6.dp))
-                    FilterChip(!weekly, { mode(false) }, { Text("横向表格") })
-                }
-                if (current != null) {
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        entries.forEach { entry ->
-                            FilterChip(entry.id == current.id, { selected = entry.id }, { Text(entry.name) })
+            val scheme = MaterialTheme.colorScheme
+            Column(Modifier.fillMaxSize().statusBarsPadding().displayCutoutPadding().padding(horizontal = 5.dp)) {
+                Surface(color = scheme.surface.copy(alpha = .9f)) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("考试表", fontSize = 18.sp, fontWeight = FontWeight.Bold, lineHeight = 21.sp)
+                            Box {
+                                Text((current?.name ?: "暂无考试表") + " ▾",
+                                    Modifier.clickable { tableMenu = true }, fontSize = 11.sp,
+                                    color = scheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                DropdownMenu(tableMenu, { tableMenu = false }) {
+                                    entries.forEach { entry ->
+                                        DropdownMenuItem({ Text((if (entry.id == current?.id) "✓ " else "") + entry.name) },
+                                            { selected = entry.id; tableMenu = false })
+                                    }
+                                    if (entries.isEmpty()) DropdownMenuItem({ Text("暂无考试表") }, {}, enabled = false)
+                                    HorizontalDivider()
+                                    DropdownMenuItem({ Text("手动添加考试") }, {
+                                        tableMenu = false; original = null; manual = true
+                                    })
+                                    DropdownMenuItem({ Text("教务导入") }, { tableMenu = false; browser = true })
+                                }
+                            }
+                        }
+                        TextButton({ mode(true) }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                            Text("周视图", fontSize = 13.sp, fontWeight = if (weekly) FontWeight.Bold else FontWeight.Normal,
+                                color = if (weekly) scheme.primary else scheme.onSurfaceVariant)
+                        }
+                        TextButton({ mode(false) }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                            Text("列表", fontSize = 13.sp, fontWeight = if (!weekly) FontWeight.Bold else FontWeight.Normal,
+                                color = if (!weekly) scheme.primary else scheme.onSurfaceVariant)
+                        }
+                        TextButton({ original = null; manual = true }, contentPadding = PaddingValues(horizontal = 3.dp),
+                            modifier = Modifier.size(48.dp).semantics { contentDescription = "添加考试" }) { Text("＋", fontSize = 22.sp) }
+                        Box {
+                            TextButton({ headerMenu = true }, contentPadding = PaddingValues(horizontal = 3.dp),
+                                modifier = Modifier.size(48.dp).semantics { contentDescription = "更多考试操作" }) { Text("⋮", fontSize = 24.sp) }
+                            DropdownMenu(headerMenu, { headerMenu = false }) {
+                                DropdownMenuItem({ Text("教务导入考试") }, { headerMenu = false; browser = true })
+                                DropdownMenuItem({ Text("筛选显示字段") }, { headerMenu = false; mode(false); filter = true })
+                                if (current != null) {
+                                    DropdownMenuItem({ Text("考试表名称与关联课表") }, { headerMenu = false; editing = true })
+                                    DropdownMenuItem({ Text("删除考试表", color = scheme.error) }, { headerMenu = false; deleting = true })
+                                }
+                            }
                         }
                     }
-                    val linked = tables.filter { it.id in current.targets }
-                    Text(linked.joinToString { it.name }.ifBlank { "独立保存" } + " · ${rows.size} 场",
-                        maxLines = 1, style = MaterialTheme.typography.bodySmall)
-                    Row(Modifier.horizontalScroll(rememberScrollState())) {
-                        TextButton({ editing = true }) { Text("添加到课表 / 编辑") }
-                        TextButton({ deleting = true }) { Text("删除考试表", color = MaterialTheme.colorScheme.error) }
+                }
+                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = .7f))
+                if (!weekly) Row(Modifier.fillMaxWidth().heightIn(min = 30.dp).padding(horizontal = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("${rows.size} 场 · ${visibleColumns.size} 列" +
+                        if (linked.isNotEmpty()) " · ${linked.size} 张关联课表" else "",
+                        Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+                    TextButton({ filter = true }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
+                        Text("显示字段 ▾", fontSize = 13.sp)
                     }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when {
-                        rows.isEmpty() -> Text("暂无考试，可手动添加或从教务导入。", Modifier.align(Alignment.Center))
-                        weekly -> key(current?.id) { ExamWeek(rows, { mode(false) }) { detail = it } }
-                        else -> key(current?.id) { ExamRows(rows) { detail = it } }
+                        weekly -> key(current?.id) { ExamWeek(rows, { mode(false) }, { detail = it }, term) }
+                        rows.isEmpty() -> Column(Modifier.align(Alignment.Center).padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("暂无考试")
+                            Button({ browser = true }) { Text("教务导入") }
+                            OutlinedButton({ original = null; manual = true }) { Text("手动添加考试") }
+                        }
+                        else -> key(current?.id) { ExamRows(rows, visibleColumns) { detail = it } }
                     }
-                }
-                Row(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton({ original = null; manual = true }, Modifier.weight(1f)) { Text("手动添加") }
-                    Button({ browser = true }, Modifier.weight(1f)) { Text("教务导入") }
                 }
             }
         }
@@ -148,7 +212,7 @@ internal fun ExamScreen(active: Timetable?, tables: List<Timetable>, entries: Li
                 }
             }
         }
-        Button({ editing = true }, Modifier.fillMaxWidth()) { Text("选择考试表和课表") }
+        Button({ editing = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("选择考试表和课表") }
     }
 }
 
@@ -166,8 +230,8 @@ private fun ExamDestination(entries: List<ExamTable>, tables: List<Timetable>, a
             date == null || table.term.weekOn(date) == null
         }
     }
-    AlertDialog(onDismissRequest = close, title = { Text("考试表与关联课表") }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
+    FormPageDialog(onDismissRequest = close, title = { Text("考试表与关联课表") }, text = {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (original == null) {
                 FilterChip(target == null, { target = null }, { Text("新建考试表") })
                 entries.forEach { entry ->
@@ -178,10 +242,10 @@ private fun ExamDestination(entries: List<ExamTable>, tables: List<Timetable>, a
                 }
                 if (target != null) Text("将替换原考试表，所有关联课表都会更新。", color = MaterialTheme.colorScheme.error)
             }
-            OutlinedTextField(name, { name = it }, label = { Text("考试表名称") }, singleLine = true, isError = duplicate)
+            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("考试表名称") }, singleLine = true, isError = duplicate)
             if (duplicate) Text("名称已使用，请改名或选择原考试表", color = MaterialTheme.colorScheme.error)
             Text("添加到哪些课表？", Modifier.padding(top = 14.dp), style = MaterialTheme.typography.titleMedium)
-            Text("可以多选，不选则独立保存。课表中的显示可在「更多 → 显示设置」切换。")
+            Text("可以多选，不选则独立保存。可在「设置 → 主题与课表显示」管理课表上的考试显示。")
             tables.forEach { table ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(table.id in ids, { ids = if (it) ids + table.id else ids - table.id })
@@ -207,14 +271,15 @@ internal fun ExamStrip(rows: List<Exam>, open: () -> Unit) {
     var expanded by remember(rows) { mutableStateOf(false) }
     val first = rows.first()
     Surface(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp)
-        .clickable { expanded = true }, color = androidx.compose.ui.graphics.Color(0xFFFFEACF),
+        .clickable { expanded = true }, color = MaterialTheme.colorScheme.tertiaryContainer,
+        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
         shape = MaterialTheme.shapes.medium) {
         Text("本周 ${rows.size} 场考试  ·  ${first.time.drop(5)}  ${first.name}",
             Modifier.padding(10.dp), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
-    if (expanded) AlertDialog(onDismissRequest = { expanded = false }, title = { Text("本周考试") },
+    if (expanded) FormPageDialog(onDismissRequest = { expanded = false }, title = { Text("本周考试") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 rows.forEach { exam ->
                     Text(exam.name, style = MaterialTheme.typography.titleMedium)
                     Text(exam.time)

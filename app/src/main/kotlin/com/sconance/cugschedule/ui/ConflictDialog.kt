@@ -63,10 +63,10 @@ internal fun ConflictDialog(check: ConflictCheck) {
         check.failed -> AlertDialog(onDismissRequest = { check.failed = false },
             text = { Text("无法读取完整安排，尚未保存。请返回后重试。") },
             confirmButton = { TextButton({ check.failed = false }) { Text("返回修改") } })
-        conflicts.isNotEmpty() -> AlertDialog(onDismissRequest = { check.finish(false) },
+        conflicts.isNotEmpty() -> FormPageDialog(onDismissRequest = { check.finish(false) },
             title = { Text("发现 ${conflicts.size} 处时间冲突") },
             text = {
-                LazyColumn(Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     item { Text("继续保存会保留重叠的安排。") }
                     items(conflicts) { clash ->
                         HorizontalDivider()

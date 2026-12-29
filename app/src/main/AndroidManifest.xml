@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
-    <application android:label="@string/app_name" android:theme="@style/AppTheme">
+    <application android:label="@string/app_name" android:icon="@drawable/ic_cug_schedule" android:theme="@style/AppTheme">
         <provider android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files" android:exported="false"
             android:grantUriPermissions="true">

@@ -28,7 +28,8 @@ sealed interface TableEdit {
         val campus: Campus = Campus.NANWANGSHAN
     ) : TableEdit
     data class Configure(val id: String, val start: LocalDate, val weeks: Int, val campus: Campus,
-                         val currentWeek: Int?, val today: LocalDate, val makeDefault: Boolean) : TableEdit
+                         val currentWeek: Int?, val today: LocalDate, val makeDefault: Boolean,
+                         val name: String? = null, val preserveCalibration: Boolean = false) : TableEdit
     data class Rename(val id: String, val name: String) : TableEdit
     data class Copy(val id: String, val name: String) : TableEdit
     data class Delete(val id: String) : TableEdit

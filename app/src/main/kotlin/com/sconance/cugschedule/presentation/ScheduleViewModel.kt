@@ -70,9 +70,11 @@ sealed interface ScheduleAction {
 
 class ScheduleViewModel(
     private val repository: ScheduleRepository,
+    initialTableId: String? = null,
     private val dateNow: () -> LocalDate = { LocalDate.now() }
 ) : ViewModel() {
-    private val current = MutableStateFlow(ScheduleUiState(today = dateNow()))
+    private val current = MutableStateFlow(ScheduleUiState(today = dateNow(),
+        term = initialTableId?.let { id -> repository.catalog().tables.find { it.id == id }?.term }))
     val state = current.asStateFlow()
     private var request: Job? = null
 
@@ -129,6 +131,7 @@ class ScheduleViewModel(
             ScheduleAction.ClearTableResult -> current.value = old.copy(tableResult = null)
             is ScheduleAction.SelectTable -> {
                 val term = old.catalog.tables.find { it.id == action.id }?.term ?: return
+                if (term == old.term && old.content is WeekContent.Ready) return
                 load(old.copy(term = term, followingToday = true, courseResult = null, tableResult = null))
             }
             is ScheduleAction.EditCourse -> {
@@ -153,7 +156,8 @@ class ScheduleViewModel(
             }
             is ScheduleAction.SelectWeek -> {
                 val term = old.term ?: return
-                if (action.week in 1..term.weekCount) load(old.copy(week = action.week, followingToday = false))
+                if (action.week in 1..term.weekCount && (action.week != old.week || old.content !is WeekContent.Ready))
+                    load(old.copy(week = action.week, followingToday = false))
             }
             is ScheduleAction.SelectCampus -> {
                 val term = old.term ?: return
@@ -210,7 +214,10 @@ class ScheduleViewModel(
                 current.value = next
             } else {
                 val term = catalog.tables.find { it.id == selected }?.term
-                load(next.copy(term = term, followingToday = true, courseResult = null, today = dateNow()))
+                val sameCalendar = term != null && old.term == term
+                val keepWeek = sameCalendar && selected == old.activeTableId
+                load(next.copy(term = term, followingToday = if (keepWeek) old.followingToday else true,
+                    courseResult = null, today = dateNow()))
             }
         }
     }

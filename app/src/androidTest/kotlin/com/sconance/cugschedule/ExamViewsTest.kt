@@ -38,7 +38,7 @@ class ExamViewsTest {
                             } else {
                                 Box(Modifier.fillMaxSize().onGloballyPositioned {
                                     if (it.size.width > 0) first.countDown()
-                                }) { ExamRows(rows, {}) }
+                                }) { ExamRows(rows, inspect = {}) }
                             }
                         }
                     }

@@ -4,7 +4,15 @@
 
 **[前端开发与联调指南](docs/frontend.md)** · [页面入口](app/src/main/kotlin/com/sconance/cugschedule/ui/ScheduleScreen.kt) · [数据接口](app/src/main/kotlin/com/sconance/cugschedule/contract/ScheduleContract.kt)
 
-当前提供可切周的联调页和虚构课表，支持离线查看样例。后端已支持[多课表管理](docs/timetables.md)、[学期设置与周次校准](docs/term.md)、[校区作息与换季周](docs/campus.md)、校区偏好保存、[手动课程管理](docs/courses.md)和[单次调课、停课、补课与撤销](docs/adjustments.md)。已接入[教务网页与 ICS 导入](docs/import.md)，教务登录仍待真机联调。正式编辑表单和校历尚未接入。
+首次打开时可手动添加课程，也可从「设置 → 导入与同步」进入[教务课表、考试或 ICS 导入](docs/import.md)。课表和考试表均可离线查看。
+
+支持[多课表管理](docs/timetables.md)、[学期设置与周次校准](docs/term.md)、[校区作息与换季周](docs/campus.md)、校区偏好保存、[手动课程管理](docs/courses.md)和[单次调课、停课、补课与撤销](docs/adjustments.md)。
+
+## 课表与考试
+
+- 左右滑动切周，点周次跳转。今日概览显示正在上的课和下一节课，课程页支持按课程名或教师搜索。
+- 考试表提供周视图和列表。列表可筛选显示字段，时间待定的考试可先保存，再补充时间。
+- 在「设置」中选择启动课表，调整主题、排版密度、课程圆角、背景透明度和显示内容，也可分享高清图片、导出 ICS 或检查更新。
 
 使用 Android Studio 打开仓库根目录，使用 JDK 21 和 Android SDK 37，在 Android 8.0 及以上设备运行 app。
 

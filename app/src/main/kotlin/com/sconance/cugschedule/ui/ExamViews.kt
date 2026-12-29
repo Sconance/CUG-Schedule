@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.sconance.cugschedule.ui
 
 import androidx.compose.foundation.*
@@ -7,24 +9,33 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.clipToBounds
+import com.sconance.cugschedule.contract.Term
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalDensity
 import com.sconance.cugschedule.importer.*
 import java.time.LocalDate
 import java.time.DayOfWeek
 
 @Composable
 internal fun MainPage(exams: Boolean, switch: () -> Unit, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
-        Box(Modifier.weight(1f)) { content() }
-        NavigationBar(windowInsets = WindowInsets(0), containerColor = MaterialTheme.colorScheme.surface) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).navigationBarsPadding()) {
+        PageMotion(Modifier.weight(1f).fillMaxWidth()) { content() }
+        Surface(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 5.dp),
+            shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        NavigationBar(windowInsets = WindowInsets(0), containerColor = Color.Transparent,
+            modifier = Modifier.height(64.dp), tonalElevation = 0.dp) {
             listOf("课表", "考试表").forEachIndexed { index, label ->
                 val selected = exams == (index == 1)
                 NavigationBarItem(selected, { if (!selected) switch() }, label = { Text(label) }, icon = {
@@ -44,36 +55,89 @@ internal fun MainPage(exams: Boolean, switch: () -> Unit, content: @Composable (
             }
         }
     }
+    }
 }
 
-private val columns = listOf("kcmc","kssj","cdmc","cdxqmc","zwh","ksfs","ksmc","ksbz") +
+internal val examColumnOrder = listOf("kcmc","kssj","cdmc","cdxqmc","zwh","ksfs","ksmc","ksbz") +
     (examFields.keys - setOf("kcmc","kssj","cdmc","cdxqmc","zwh","ksfs","ksmc","ksbz"))
-private fun widthOf(id: String) = when (id) {
-    "kssj","kcmc","ksbz","jxbmc","jxbzc" -> 188
-    "zwh","xqmmc","cxbj" -> 88
-    else -> 130
+internal val essentialExamColumns = setOf("kcmc","kssj","cdmc","zwh")
+internal fun selectedExamColumns(selected: Set<String>?): List<String> =
+    examColumnOrder.filter { it in (selected ?: essentialExamColumns) }
+        .ifEmpty { examColumnOrder.filter { it in essentialExamColumns } }
+private fun widthOf(id: String, compact: Boolean) = if (compact) when (id) {
+    "kcmc" -> 102; "kssj" -> 130; "cdmc" -> 104; "zwh" -> 68
+    "ksbz","jxbmc","jxbzc" -> 155
+    else -> 100
+} else when (id) {
+    "kssj","kcmc","ksbz","jxbmc","jxbzc" -> 168
+    "zwh","xqmmc","cxbj" -> 76
+    else -> 112
 }
 
 @Composable
-internal fun ExamRows(rows: List<Exam>, inspect: (List<Exam>) -> Unit) {
-    val width = columns.sumOf(::widthOf).dp
-    Column(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).width(width)) {
-        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer)) {
-            columns.forEach { id ->
-                Text(examFields.getValue(id), Modifier.width(widthOf(id).dp).padding(10.dp),
-                    fontWeight = FontWeight.Bold, fontSize = 14.sp)
+internal fun ExamColumnFilter(initial: Set<String>, close: () -> Unit, save: (Set<String>) -> Unit) {
+    var selected by remember { mutableStateOf(initial) }
+    FormPageDialog(onDismissRequest = close, title = { Text("选择显示字段") },
+        confirmButton = { Button({ save(selected) }, modifier = Modifier.widthIn(min = 112.dp).heightIn(min = 48.dp), enabled = selected.isNotEmpty()) { Text("应用筛选") } },
+        dismissButton = { TextButton(close) { Text("取消") } },
+        text = {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("只影响横向表格，完整考试信息仍可点开查看。", style = MaterialTheme.typography.bodyMedium)
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton({ selected = essentialExamColumns }) { Text("仅常用") }
+                    TextButton({ selected = examColumnOrder.toSet() }) { Text("全选") }
+                    TextButton({ selected = emptySet() }) { Text("清空") }
+                }
+                Text("已选 ${selected.size} / ${examColumnOrder.size}", style = MaterialTheme.typography.labelMedium)
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    itemsIndexed(examColumnOrder) { _, id ->
+                        val checked = id in selected
+                        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small).clickable {
+                            selected = if (checked) selected - id else selected + id
+                        }.padding(vertical = 1.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked, { value -> selected = if (value) selected + id else selected - id })
+                            Text(examFields.getValue(id), Modifier.weight(1f).padding(end = 12.dp), style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
             }
-        }
-        LazyColumn(Modifier.fillMaxWidth()) {
-            itemsIndexed(rows) { index, exam ->
-                Row(Modifier.fillMaxWidth().background(if (index % 2 == 0) Color.White else Color(0xfff3f5fb))
-                    .clickable { inspect(listOf(exam)) }, verticalAlignment = Alignment.CenterVertically) {
+        })
+}
+
+@Composable
+internal fun ExamRows(rows: List<Exam>, visibleColumns: List<String> = selectedExamColumns(null), inspect: (List<Exam>) -> Unit) {
+    val columns = selectedExamColumns(visibleColumns.toSet())
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val compact = columns.size <= 4
+        val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val minWidth = columns.sumOf { widthOf(it, compact) }.dp * scale
+        val extra = if (maxWidth > minWidth) (maxWidth - minWidth) / columns.size.toFloat() else 0.dp
+        fun colWidth(id: String) = widthOf(id, compact).dp * scale + extra
+        val total = maxOf(minWidth, maxWidth)
+        key(columns) {
+            Column(Modifier.fillMaxHeight().horizontalScroll(rememberScrollState()).width(total)) {
+                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer)) {
                     columns.forEach { id ->
-                        val value = exam.fields[id].orEmpty().ifBlank { "—" }
-                        Text(if (id == "kssj") value.replace("(", "\n(") else value,
-                            Modifier.width(widthOf(id).dp).padding(10.dp), maxLines = 3,
-                            overflow = TextOverflow.Ellipsis, fontSize = 14.sp,
-                            fontWeight = if (id == "kcmc") FontWeight.SemiBold else FontWeight.Normal)
+                        Text(examFields.getValue(id), Modifier.width(colWidth(id)).padding(horizontal = 6.dp, vertical = 8.dp),
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 15.sp)
+                    }
+                }
+                LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                    itemsIndexed(rows) { index, exam ->
+                        Row(Modifier.fillMaxWidth().background(if (index % 2 == 0) MaterialTheme.colorScheme.surface
+                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f))
+                            .clickable { inspect(listOf(exam)) }, verticalAlignment = Alignment.CenterVertically) {
+                            columns.forEach { id ->
+                                val value = exam.fields[id].orEmpty().ifBlank { "—" }
+                                Text(if (id == "kssj") value.replace("(", "\n(") else value,
+                                    Modifier.width(colWidth(id)).padding(horizontal = 6.dp, vertical = 9.dp),
+                                    maxLines = 4, overflow = TextOverflow.Ellipsis,
+                                    fontSize = 12.sp, lineHeight = 16.sp,
+                                    fontWeight = if (id == "kcmc") FontWeight.SemiBold else FontWeight.Normal)
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f))
                     }
                 }
             }
@@ -84,88 +148,188 @@ internal fun ExamRows(rows: List<Exam>, inspect: (List<Exam>) -> Unit) {
 internal fun examWeeks(rows: List<Exam>) = rows.mapNotNull { it.timed() }
     .sortedWith(compareBy({ it.date }, { it.start })).groupBy { it.date.with(DayOfWeek.MONDAY) }
 
-@Composable
-internal fun ExamWeek(rows: List<Exam>, showRows: () -> Unit, inspect: (List<Exam>) -> Unit) {
-    val groups = remember(rows) { examWeeks(rows) }
-    val weeks = groups.keys.toList()
-    val today = LocalDate.now()
-    var index by remember(rows) {
-        mutableIntStateOf(weeks.indexOfFirst { it.plusDays(6) >= today }.let { if (it < 0) weeks.lastIndex else it })
+internal data class ExamWeekRange(val first: LocalDate, val last: LocalDate) {
+    fun initial(today: LocalDate) = today.with(DayOfWeek.MONDAY).coerceIn(first, last)
+    fun firstUseful(today: LocalDate, scheduled: Set<LocalDate>): LocalDate {
+        val current = initial(today)
+        if (current in scheduled) return current
+        return scheduled.filter { it >= current }.minOrNull()
+            ?: scheduled.filter { it < current }.maxOrNull() ?: current
     }
-    Column {
-        val unknown = rows.size - groups.values.sumOf { it.size }
-        if (unknown > 0) TextButton(showRows) { Text("$unknown 场时间未确定，查看表格") }
-        if (weeks.isEmpty()) return@Column
-        val monday = weeks[index]
-        val timed = groups.getValue(monday)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton({ index-- }, enabled = index > 0) { Text("上一考周") }
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("$monday 起", fontWeight = FontWeight.SemiBold)
-                Text("考试周 ${index+1}/${weeks.size} · ${timed.size} 场", fontSize = 12.sp)
-            }
-            TextButton({ index++ }, enabled = index < weeks.lastIndex) { Text("下一考周") }
-        }
-        Row {
-            Spacer(Modifier.width(39.dp))
-            repeat(7) { d ->
-                val date = monday.plusDays(d.toLong())
-                Column(Modifier.weight(1f).background(if (date == today) Color(0xffe4e8ff) else Color.Transparent),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("一二三四五六日"[d].toString(), fontSize = 13.sp)
-                    Text("${date.monthValue}/${date.dayOfMonth}", fontSize = 12.sp)
-                }
-            }
-        }
-        val first = timed.minOf { it.start.hour }
-        val last = timed.maxOf { it.end.hour + 1 }
-        val hour = 88.dp
-        val height = hour * (last-first) + 54.dp
-        key(monday) {
-            Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 10.dp)) {
-                for (h in first until last) Row(Modifier.offset(y = hour * (h-first))) {
-                    Text("%02d:00".format(h), Modifier.width(39.dp), fontSize = 11.sp)
-                    HorizontalDivider(Modifier.padding(top = 10.dp))
-                }
-                Row(Modifier.height(height).padding(start = 39.dp, top = 10.dp)) {
-                    repeat(7) { d ->
-                        val day = timed.filter { it.date == monday.plusDays(d.toLong()) }
-                        Box(Modifier.weight(1f).fillMaxHeight().border(.5.dp, Color(0xffe8ebf3))) {
-                            fun top(e: TimedExam) = (e.start.toSecondOfDay()/60-first*60)*88f/60
-                            fun bottom(e: TimedExam) = maxOf(top(e)+48f, (e.end.toSecondOfDay()/60-first*60)*88f/60)
-                            day.forEach { e ->
-                                val clashes = day.filter { top(it) < bottom(e) && bottom(it) > top(e) }
-                                Column(Modifier.offset(y = top(e).dp).height((bottom(e)-top(e)).dp).fillMaxWidth()
-                                    .padding(1.dp).background(Color(0xffb93620), RoundedCornerShape(7.dp))
-                                    .clickable { inspect(clashes.map { it.exam }) }.padding(3.dp)) {
-                                    Text(if (clashes.size > 1) "${clashes.size}场" else e.start.toString(),
-                                        color = Color.White, fontSize = 11.sp, lineHeight = 14.sp)
-                                    Text(e.exam.name, Modifier.weight(1f, fill = false), color = Color.White,
-                                        fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 15.sp, overflow = TextOverflow.Ellipsis)
-                                    Text(listOfNotNull(e.exam.fields["cdmc"], e.exam.fields["zwh"]?.takeIf { it.isNotBlank() }?.let { "${it}号" }).joinToString("\n"), color = Color.White, fontSize = 11.sp,
-                                        lineHeight = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                        }
+}
+internal fun examWeekRange(rows: List<Exam>, term: Term?, today: LocalDate): ExamWeekRange {
+    val mondays = examWeeks(rows).keys + listOfNotNull(term?.firstMonday, term?.endsOn?.with(DayOfWeek.MONDAY))
+    val current = today.with(DayOfWeek.MONDAY)
+    return ExamWeekRange(mondays.minOrNull() ?: current, mondays.maxOrNull() ?: current)
+}
+internal data class ExamAxis(val firstHour: Int, val lastHour: Int) {
+    val hours get() = lastHour - firstHour
+    fun offset(time: java.time.LocalTime) = time.toSecondOfDay() / 3600f - firstHour
+}
+internal fun examAxis(rows: List<TimedExam>): ExamAxis =
+    ExamAxis(minOf(8, rows.minOfOrNull { it.start.hour } ?: 8),
+        maxOf(22, rows.maxOfOrNull { (it.end.toSecondOfDay() + 3599) / 3600 } ?: 22))
+
+internal fun overlappingExamGroups(day: List<TimedExam>): List<List<TimedExam>> {
+    val groups = mutableListOf<MutableList<TimedExam>>()
+    var end: java.time.LocalTime? = null
+    for (exam in day.sortedBy { it.start }) {
+        if (end == null || exam.start >= end) {
+            groups.add(mutableListOf())
+            end = exam.end
+        } else if (exam.end > end) end = exam.end
+        groups.last().add(exam)
+    }
+    return groups
+}
+
+@Composable
+internal fun ExamWeek(rows: List<Exam>, showRows: () -> Unit, inspect: (List<Exam>) -> Unit,
+                      term: Term? = null) {
+    val today = LocalDate.now()
+    val groups = remember(rows) { examWeeks(rows) }
+    val range = remember(rows, term, today) { examWeekRange(rows, term, today) }
+    var mondayText by rememberSaveable(range.first.toString(), range.last.toString()) {
+        mutableStateOf(range.firstUseful(today, groups.keys).toString())
+    }
+    val monday = LocalDate.parse(mondayText).coerceIn(range.first, range.last)
+    val timed = groups[monday].orEmpty()
+    val unknown = rows.size - groups.values.sumOf { it.size }
+    val scheme = MaterialTheme.colorScheme
+    val teachingWeek = term?.weekOn(monday.plusDays(6)) ?: term?.weekOn(monday)
+    val nextExamWeek = groups.keys.firstOrNull { it > monday }
+    var showJump by remember { mutableStateOf(false) }
+    if (showJump) AlertDialog(onDismissRequest = { showJump = false }, title = { Text("跳转考试周") },
+        confirmButton = { TextButton({ mondayText = range.initial(today).toString(); showJump = false }) { Text("回到本周") } },
+        dismissButton = { TextButton({ showJump = false }) { Text("关闭") } }, text = {
+            LazyColumn(Modifier.heightIn(max = 350.dp)) {
+                if (groups.isEmpty()) item { Text("暂无已确定时间的考试") }
+                itemsIndexed(groups.keys.toList()) { _, date ->
+                    TextButton({ mondayText = date.toString(); showJump = false }, Modifier.fillMaxWidth()) {
+                        Text("$date · ${groups.getValue(date).size} 场考试")
                     }
                 }
             }
+        })
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton({ mondayText = monday.minusWeeks(1).toString() }, enabled = monday > range.first,
+                modifier = Modifier.size(48.dp), contentPadding = PaddingValues(0.dp)) { Text("‹", fontSize = 22.sp) }
+            Column(Modifier.weight(1f).clickable { showJump = true }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("${monday.monthValue}/${monday.dayOfMonth}–${monday.plusDays(6).monthValue}/${monday.plusDays(6).dayOfMonth}  ▾",
+                    fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 16.sp)
+                Text((teachingWeek?.let { "第 $it 周 · " } ?: "") + "${timed.size} 场考试",
+                    fontSize = 11.sp, lineHeight = 13.sp, color = scheme.onSurfaceVariant)
+            }
+            if (nextExamWeek != null && timed.isEmpty()) TextButton({
+                mondayText = nextExamWeek.toString()
+            }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("下场考试", fontSize = 12.sp) }
+            TextButton({ mondayText = monday.plusWeeks(1).toString() }, enabled = monday < range.last,
+                modifier = Modifier.size(48.dp), contentPadding = PaddingValues(0.dp)) { Text("›", fontSize = 22.sp) }
+        }
+        if (unknown > 0) Text("$unknown 场时间待定 · 查看表格", Modifier.fillMaxWidth().clickable(onClick = showRows)
+            .padding(horizontal = 6.dp, vertical = 2.dp), color = scheme.primary, fontSize = 11.sp)
+        val count = (java.time.temporal.ChronoUnit.WEEKS.between(range.first, range.last) + 1).toInt()
+        val selectedPage = java.time.temporal.ChronoUnit.WEEKS.between(range.first, monday).toInt()
+        WeekPager(count, selectedPage, { mondayText = range.first.plusWeeks(it.toLong()).toString() },
+            Modifier.weight(1f).fillMaxWidth()) { page ->
+            val date = range.first.plusWeeks(page.toLong())
+            ExamWeekGrid(date, today, groups[date].orEmpty(), inspect)
         }
     }
 }
 
 @Composable
+private fun ExamWeekGrid(monday: LocalDate, today: LocalDate, timed: List<TimedExam>, inspect: (List<Exam>) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val axis = remember(timed) { examAxis(timed) }
+    val side = 35.dp
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("${monday.monthValue}月", Modifier.width(side), fontSize = 10.sp)
+            repeat(7) { d ->
+                val date = monday.plusDays(d.toLong())
+                val active = date == today
+                Column(Modifier.weight(1f).background(if (active) scheme.primaryContainer else Color.Transparent,
+                    RoundedCornerShape(7.dp)).padding(vertical = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    val ink = if (active) scheme.onPrimaryContainer else scheme.onSurfaceVariant
+                    Text("一二三四五六日"[d].toString(), fontSize = 11.sp, lineHeight = 13.sp, color = ink)
+                    Text("${date.monthValue}/${date.dayOfMonth}", fontSize = 11.sp, lineHeight = 14.sp,
+                        color = ink, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+                }
+            }
+        }
+        key(monday) {
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val hour = ((maxHeight - 13.dp) / axis.hours.toFloat()).coerceAtLeast(25.dp)
+                val height = hour * axis.hours
+                Row(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).height(height + 13.dp)) {
+                    Box(Modifier.width(side).fillMaxHeight()) {
+                        (axis.firstHour..axis.lastHour).forEach { h ->
+                            Text("%02d:00".format(h), Modifier.offset(y = (hour * (h-axis.firstHour) - 3.dp).coerceAtLeast(0.dp)),
+                                fontSize = 9.sp, lineHeight = 11.sp, color = scheme.onSurfaceVariant)
+                        }
+                    }
+                    repeat(7) { d ->
+                        val date = monday.plusDays(d.toLong())
+                        val day = timed.filter { it.date == date }
+                        val accent = Color(0xFFB94A39)
+                        val fill = androidx.compose.ui.graphics.lerp(accent, scheme.surface, .54f)
+                        val ink = if (fill.luminance() > .18f) Color.Black else Color.White
+                        Box(Modifier.weight(1f).height(height).border(.5.dp, scheme.outlineVariant)
+                            .background(if (date == today) scheme.primaryContainer.copy(alpha = .20f) else scheme.surface.copy(alpha = .25f))
+                            .clipToBounds()) {
+                            (0..axis.hours).forEach { index ->
+                                Box(Modifier.offset(y = hour * index).fillMaxWidth().height(.5.dp).background(scheme.outlineVariant))
+                            }
+                            overlappingExamGroups(day).forEach { cluster ->
+                                val first = cluster.first()
+                                val start = axis.offset(first.start)
+                                val end = axis.offset(cluster.maxOf { it.end })
+                                Column(Modifier.offset(y = hour * start).height(hour * (end-start)).fillMaxWidth()
+                                    .padding(1.dp).background(fill, RoundedCornerShape(6.dp))
+                                    .border(1.dp, accent.copy(alpha = .7f), RoundedCornerShape(6.dp))
+                                    .clickable { inspect(cluster.map { it.exam }) }.padding(2.dp)) {
+                                    Text(if (cluster.size > 1) "${cluster.size} 场重叠" else first.start.toString(),
+                                        color = ink, fontSize = 9.sp, lineHeight = 11.sp, maxLines = 1)
+                                    Text(first.exam.name, Modifier.weight(1f, fill = false), color = ink,
+                                        fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 13.sp,
+                                        overflow = TextOverflow.Ellipsis)
+                                    if (cluster.size == 1) Text(listOfNotNull(first.exam.fields["cdmc"]?.takeIf { it.isNotBlank() },
+                                        first.exam.fields["zwh"]?.takeIf { it.isNotBlank() }?.let { "座$it" }).joinToString("\n"),
+                                        color = ink, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
+                if (timed.isEmpty()) Text("本周无考试", Modifier.align(Alignment.Center),
+                    color = scheme.onSurfaceVariant, fontSize = 12.sp)
+            }
+        }
+    }
+}
+@Composable
 internal fun ExamDetail(rows: List<Exam>, close: () -> Unit, edit: (Exam) -> Unit, remove: (Exam) -> Unit) {
-    AlertDialog(onDismissRequest = close, title = { Text("考试详情") },
-        confirmButton = { TextButton(close) { Text("关闭") } }, text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+    FormPageDialog(onDismissRequest = close, title = { Text("考试详情") },
+        confirmButton = {
+            if (rows.size == 1) Button({ edit(rows.single()) }, Modifier.widthIn(min = 112.dp).heightIn(min = 48.dp)) { Text("编辑考试") }
+            else TextButton(close) { Text("关闭") }
+        }, dismissButton = { if (rows.size == 1) TextButton(close) { Text("关闭") } }, text = {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 rows.forEach { exam ->
                     Text(exam.name, style = MaterialTheme.typography.titleMedium)
-                    columns.drop(1).forEach { id ->
-                        exam.fields[id]?.takeIf { it.isNotBlank() }?.let { Text("${examFields[id]}  $it") }
+                    examColumnOrder.filter { it != "kcmc" }.forEach { id ->
+                        exam.fields[id]?.takeIf { it.isNotBlank() }?.let { value ->
+                            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small).padding(12.dp)) {
+                                Text(examFields.getValue(id), style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(value, style = MaterialTheme.typography.bodyLarge)
+                            }
+                        }
                     }
-                    Row {
-                        TextButton({ edit(exam) }) { Text("编辑") }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (rows.size > 1) TextButton({ edit(exam) }) { Text("编辑") }
                         TextButton({ remove(exam) }) { Text("删除本场", color = MaterialTheme.colorScheme.error) }
                     }
                     HorizontalDivider()

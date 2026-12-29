@@ -4,7 +4,7 @@
 
 ## 教务网页
 
-1. 在首页点「更多 → 教务导入」，应用内 WebView 打开[地大信息门户](https://i.cug.edu.cn/)。在学校网页内完成登录，并从门户进入教务系统，建立教务会话。不要在课表应用中另设账号密码输入框。
+1. 在首页点「设置 → 导入与同步 → 教务课表导入 / 同步」，应用内 WebView 打开[地大信息门户](https://i.cug.edu.cn/)。在学校网页内完成登录，并从门户进入教务系统，建立教务会话。不要在课表应用中另设账号密码输入框。
 2. 在学校网页内手动找到「学生个人课表」。应用只提供信息门户入口，不会直接打开教务地址。选择学年和学期，点「查询」，使用「表格」视图。等待目标课程显示后点底部「导入当前课表」。
 3. 选择已有课表比对，或新建并填写名称、开学日、总周数、校区。周次按目标表的有效第一周换算，请核对手动校准。预览中检查日期、节次、场地和冲突，再确认写入。取消或仅预览不会新建课表。
 
@@ -46,10 +46,6 @@ ImportHost 包裹原 ScheduleScreen。更换前端布局时保留以下状态流
 - 发送 ScheduleAction.PreviewImport(source, target)，观察 state.importState。Reading 可取消。Preview.plan 提供 lessons、duplicates、conflicts、warnings 和 courses(includeConflicts)。lessons 按课次统计，revisions、missing、linkable 按课程统计。
 - 用户确认后发送 ScheduleAction.ConfirmImport(includeConflicts, SyncChoice(updates, removals, links))，三个集合均为本地课程 ID。Saving 禁用重复操作。提交前再次检查目标，发生变化时重新预览。成功后自动打开目标表，不改变原有默认表。
 - 取消或消费结果发送 ScheduleAction.CloseImport。新来源实现 ScheduleSource.parse(table)，归一化为 ParsedSchedule 和 ImportedLesson，无需自行操作课程文件。不要在日志、测试或提交中放入真实网页、身份信息或会话数据。
-
-## 验证范围
-
-桌面浏览器已核对表格 DOM 字段，解析与冲突检查使用合成数据测试。Android 模拟器已完成 ICS 导入。模拟器访问学校统一认证时遇到连接中断，尚未验证登录后在 Android 内从网页导入的完整流程。
 
 ## 考试安排
 

@@ -133,11 +133,12 @@ class DemoScheduleRepository(
             is TableEdit.Create -> edit.name
             is TableEdit.Copy -> edit.name
             is TableEdit.Rename -> edit.name
+            is TableEdit.Configure -> edit.name
             else -> null
         }?.trim()
         if (name != null) {
             if (name.isEmpty()) return TableResult.Failed(TableIssue.EMPTY_NAME)
-            if (tables.any { it.name == name && !(edit is TableEdit.Rename && it.id == edit.id) })
+            if (tables.any { it.name == name && !((edit is TableEdit.Rename || edit is TableEdit.Configure) && it.id == sourceId) })
                 return TableResult.Failed(TableIssue.DUPLICATE_NAME)
         }
         when (edit) {
@@ -146,8 +147,10 @@ class DemoScheduleRepository(
                 if (edit.weeks <= 0 || (edit.currentWeek != null && edit.currentWeek !in 1..edit.weeks))
                     return TableResult.Failed(TableIssue.INVALID_WEEKS)
                 val base = old.term.copy(startDate = edit.start, weekCount = edit.weeks, calibratedMonday = null)
-                val term = edit.currentWeek?.let { base.calibrate(edit.today, it) } ?: base
-                for (course in courseStore.read(old.term)) {
+                val term = edit.currentWeek?.let { base.calibrate(edit.today, it) }
+                    ?: if (edit.preserveCalibration && edit.start == old.term.startDate)
+                        base.copy(calibratedMonday = old.term.calibratedMonday) else base
+                if (term != old.term || edit.campus != old.campus) for (course in courseStore.read(old.term)) {
                     if (course.details.meetings.any { it.lastPeriod > (it.campus ?: edit.campus).scheduleOn(term.firstMonday).periods.size })
                         return TableResult.Failed(TableIssue.PERIOD_LIMIT)
                     if (course.details.validate(term, edit.campus, allowOverlap = true) != null)
@@ -156,7 +159,7 @@ class DemoScheduleRepository(
                             term.weekOn(it.date) == null || it.time(edit.campus) == null
                         } || course.hasConflict(term, edit.campus)) return TableResult.Failed(TableIssue.ADJUSTMENT)
                 }
-                val updated = old.copy(term = term, campus = edit.campus)
+                val updated = old.copy(name = name ?: old.name, term = term, campus = edit.campus)
                 publish(TimetableCatalog(tables.map { if (it.id == old.id) updated else it },
                     if (edit.makeDefault) old.id else data.defaultId))
             }
