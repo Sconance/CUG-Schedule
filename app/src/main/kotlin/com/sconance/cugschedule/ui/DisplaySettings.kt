@@ -70,6 +70,7 @@ internal fun DisplaySettings(initial: DisplayOptions, courses: List<Course>,
                 Text("每节高度  ${draft.height} dp")
                 Slider(draft.height.toFloat(), { draft = draft.copy(height = it.roundToInt()) },
                     valueRange = 48f..140f, steps = 22)
+                Toggle("显示关联考试", draft.showExams) { draft = draft.copy(showExams = it) }
                 Toggle("显示周末", draft.weekends) { draft = draft.copy(weekends = it) }
                 Toggle("显示非本周课程", draft.inactive) { draft = draft.copy(inactive = it) }
                 Toggle("显示老师", draft.teacher) { draft = draft.copy(teacher = it) }

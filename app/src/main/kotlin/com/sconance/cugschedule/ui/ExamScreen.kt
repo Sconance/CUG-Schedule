@@ -18,11 +18,20 @@ import com.sconance.cugschedule.contract.Timetable
 import com.sconance.cugschedule.data.*
 
 @Composable
-internal fun ExamScreen(active: Timetable, tables: List<Timetable>, entries: List<ExamTable>,
+internal fun ExamScreen(active: Timetable?, tables: List<Timetable>, entries: List<ExamTable>,
                         loadWeek: suspend (String, Int) -> com.sconance.cugschedule.contract.WeekSchedule,
                         save: (ExamTable) -> Unit, remove: (String) -> Unit, close: () -> Unit) {
-    var selected by remember { mutableStateOf((entries.find { active.id in it.targets } ?: entries.firstOrNull())?.id) }
-    val current = entries.find { it.id == selected } ?: entries.firstOrNull()
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("exam-view", 0) }
+    var weekly by remember { mutableStateOf(prefs.getBoolean("weekly", false)) }
+    fun mode(value: Boolean) {
+        weekly = value
+        prefs.edit().putBoolean("weekly", value).apply()
+    }
+    var detail by remember { mutableStateOf(emptyList<Exam>()) }
+    var selected by remember { mutableStateOf(prefs.getString("selected", null)) }
+    LaunchedEffect(selected) { prefs.edit().putString("selected", selected).apply() }
+    val current = entries.find { it.id == selected } ?: entries.find { active?.id in it.targets } ?: entries.firstOrNull()
     var preview by remember { mutableStateOf<List<Exam>?>(null) }
     var browser by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
@@ -42,6 +51,9 @@ internal fun ExamScreen(active: Timetable, tables: List<Timetable>, entries: Lis
         ConflictDialog(check)
         return
     }
+    if (detail.isNotEmpty()) ExamDetail(detail, { detail = emptyList() },
+        { original = it; detail = emptyList(); manual = true },
+        { removing = it; detail = emptyList() })
     removing?.let { exam ->
         if (current != null) AlertDialog(onDismissRequest = { removing = null },
             title = { Text("删除这场考试？") },
@@ -68,24 +80,49 @@ internal fun ExamScreen(active: Timetable, tables: List<Timetable>, entries: Lis
         text = { Text("将从所有关联课表移除这张考试表，课程保持不变。") },
         confirmButton = { TextButton({ remove(current.id); deleting = false }) { Text("删除") } },
         dismissButton = { TextButton({ deleting = false }) { Text("取消") } })
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
-        TextButton(onClick = back) { Text(if (preview == null) "返回课表" else "取消导入") }
-        Text(if (preview == null) "考试安排" else "核对考试信息", style = MaterialTheme.typography.titleLarge)
-        if (preview == null && current != null) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                entries.forEach { entry ->
-                    FilterChip(entry.id == current.id, { selected = entry.id }, { Text(entry.name) })
+    if (preview == null) {
+        MainPage(true, close) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("考试表", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    FilterChip(weekly, { mode(true) }, { Text("周视图") })
+                    Spacer(Modifier.width(6.dp))
+                    FilterChip(!weekly, { mode(false) }, { Text("横向表格") })
+                }
+                if (current != null) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        entries.forEach { entry ->
+                            FilterChip(entry.id == current.id, { selected = entry.id }, { Text(entry.name) })
+                        }
+                    }
+                    val linked = tables.filter { it.id in current.targets }
+                    Text(linked.joinToString { it.name }.ifBlank { "独立保存" } + " · ${rows.size} 场",
+                        maxLines = 1, style = MaterialTheme.typography.bodySmall)
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        TextButton({ editing = true }) { Text("添加到课表 / 编辑") }
+                        TextButton({ deleting = true }) { Text("删除考试表", color = MaterialTheme.colorScheme.error) }
+                    }
+                }
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    when {
+                        rows.isEmpty() -> Text("暂无考试，可手动添加或从教务导入。", Modifier.align(Alignment.Center))
+                        weekly -> key(current?.id) { ExamWeek(rows, { mode(false) }) { detail = it } }
+                        else -> key(current?.id) { ExamRows(rows) { detail = it } }
+                    }
+                }
+                Row(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton({ original = null; manual = true }, Modifier.weight(1f)) { Text("手动添加") }
+                    Button({ browser = true }, Modifier.weight(1f)) { Text("教务导入") }
                 }
             }
-            Text("关联课表 · " + tables.filter { it.id in current.targets }.joinToString { it.name }.ifBlank { "独立保存" })
-            Row {
-                TextButton({ editing = true }) { Text("改名或关联课表") }
-                TextButton({ deleting = true }) { Text("删除考试表") }
-            }
         }
-        if (rows.isNotEmpty()) Text("${rows.first().term} · ${rows.size} 场 · 点按查看详情")
-        if (preview != null) Text("请核对学期并确认未筛选课程。下一步选择保存位置。")
-        else if (rows.isEmpty()) Text("暂无考试。可以手动添加，也可以从教务导入。")
+        return
+    }
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
+        TextButton(onClick = back) { Text("取消导入") }
+        Text("核对考试信息", style = MaterialTheme.typography.titleLarge)
+        Text("${rows.first().term} · ${rows.size} 场 · 点按查看详情")
+        Text("请核对学期并确认未筛选课程。下一步选择保存位置。")
         key(current?.id, preview) {
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(vertical = 12.dp)) {
@@ -98,10 +135,7 @@ internal fun ExamScreen(active: Timetable, tables: List<Timetable>, entries: Lis
                             Text(listOf("cdxqmc", "cdmc").mapNotNull { exam.fields[it] }
                                 .filter { it.isNotBlank() }.joinToString(" · ") +
                                 "  座号 " + exam.fields.getValue("zwh").ifBlank { "待定" })
-                            if (preview == null) Row {
-                                TextButton({ original = exam; manual = true }) { Text("编辑") }
-                                TextButton({ removing = exam }) { Text("删除本场", color = MaterialTheme.colorScheme.error) }
-                            }
+
                             if (expanded) {
                                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                                 examFields.forEach { (key, title) ->
@@ -114,22 +148,17 @@ internal fun ExamScreen(active: Timetable, tables: List<Timetable>, entries: Lis
                 }
             }
         }
-        if (preview == null) OutlinedButton({ original = null; manual = true }, Modifier.fillMaxWidth()) {
-            Text("＋ 手动添加考试")
-        }
-        Button({ if (preview == null) browser = true else editing = true }, Modifier.fillMaxWidth()) {
-            Text(if (preview == null) "从教务导入考试" else "选择考试表和课表")
-        }
+        Button({ editing = true }, Modifier.fillMaxWidth()) { Text("选择考试表和课表") }
     }
 }
 
 @Composable
-private fun ExamDestination(entries: List<ExamTable>, tables: List<Timetable>, active: Timetable,
+private fun ExamDestination(entries: List<ExamTable>, tables: List<Timetable>, active: Timetable?,
                             original: ExamTable?, rows: List<Exam>, close: () -> Unit,
                             finish: (ExamTable) -> Unit) {
     var target by remember { mutableStateOf(original) }
     var name by remember(target) { mutableStateOf(target?.name ?: rows.first().term) }
-    var ids by remember(target) { mutableStateOf(target?.targets ?: setOf(active.id)) }
+    var ids by remember(target) { mutableStateOf(target?.targets ?: setOfNotNull(active?.id)) }
     val duplicate = entries.any { it.id != target?.id && it.name == name.trim() }
     val outside = tables.filter { it.id in ids }.filter { table ->
         rows.any { exam ->
@@ -151,12 +180,12 @@ private fun ExamDestination(entries: List<ExamTable>, tables: List<Timetable>, a
             }
             OutlinedTextField(name, { name = it }, label = { Text("考试表名称") }, singleLine = true, isError = duplicate)
             if (duplicate) Text("名称已使用，请改名或选择原考试表", color = MaterialTheme.colorScheme.error)
-            Text("显示在哪些课表？", Modifier.padding(top = 14.dp), style = MaterialTheme.typography.titleMedium)
-            Text("可以多选，不选则独立保存。")
+            Text("添加到哪些课表？", Modifier.padding(top = 14.dp), style = MaterialTheme.typography.titleMedium)
+            Text("可以多选，不选则独立保存。课表中的显示可在「更多 → 显示设置」切换。")
             tables.forEach { table ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(table.id in ids, { ids = if (it) ids + table.id else ids - table.id })
-                    Text(table.name + if (active.id == table.id) "（当前）" else "")
+                    Text(table.name + if (active?.id == table.id) "（当前）" else "")
                 }
             }
             if (outside.isNotEmpty()) Text("部分日期不在 ${outside.joinToString { it.name }} 的学期内或尚未确定，可在考试安排中查看。",

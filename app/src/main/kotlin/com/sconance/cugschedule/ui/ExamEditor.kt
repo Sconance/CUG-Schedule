@@ -18,15 +18,15 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 @Composable
-internal fun ExamEditor(active: Timetable, entries: List<ExamTable>, current: ExamTable?,
+internal fun ExamEditor(active: Timetable?, entries: List<ExamTable>, current: ExamTable?,
                         original: Exam?, close: () -> Unit, save: (ExamTable, Exam) -> Unit) {
     BackHandler { close() }
     val context = LocalContext.current
     val parsed = original?.timed()
-    val start = active.term.startDate
+    val start = active?.term?.startDate ?: LocalDate.now()
     val year = if (start.monthValue >= 8) start.year else start.year - 1
     var create by remember { mutableStateOf(current == null) }
-    var title by remember { mutableStateOf("${active.name} · 考试") }
+    var title by remember { mutableStateOf(active?.let { "${it.name} · 考试" } ?: "我的考试") }
     val target = current.takeUnless { create }
     val semester = target?.rows?.firstOrNull()?.fields
     var fields by remember {
@@ -34,14 +34,14 @@ internal fun ExamEditor(active: Timetable, entries: List<ExamTable>, current: Ex
             when (it) {
                 "xnmc" -> semester?.get(it) ?: "$year-${year+1}"
                 "xqmmc" -> semester?.get(it) ?: if (start.monthValue >= 8) "1" else "2"
-                "cdxqmc" -> active.campus.label() + "校区"
+                "cdxqmc" -> active?.let { it.campus.label() + "校区" }.orEmpty()
                 else -> ""
             }
         })
     }
     var date by remember { mutableStateOf(parsed?.date ?: runCatching {
         LocalDate.parse(original?.time.orEmpty().take(10))
-    }.getOrNull() ?: LocalDate.now().coerceIn(active.term.startsOn, active.term.endsOn)) }
+    }.getOrNull() ?: active?.let { LocalDate.now().coerceIn(it.term.startsOn, it.term.endsOn) } ?: LocalDate.now()) }
     var from by remember { mutableStateOf(parsed?.start ?: LocalTime.of(9, 0)) }
     var to by remember { mutableStateOf(parsed?.end ?: LocalTime.of(11, 0)) }
     var keep by remember { mutableStateOf(original != null && parsed == null) }
@@ -75,7 +75,7 @@ internal fun ExamEditor(active: Timetable, entries: List<ExamTable>, current: Ex
             if (target == null) {
                 OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("考试表名称") },
                     singleLine = true, isError = duplicate)
-                Text(if (duplicate) "已有同名考试表，请修改名称" else "保存后关联「${active.name}」")
+                Text(if (duplicate) "已有同名考试表，请修改名称" else if (active == null) "独立保存" else "保存后关联「${active.name}」")
             } else Text("保存到「${target.name}」 · 关联 ${target.targets.size} 张课表")
             field("kcmc")
             if (semester == null || (original != null && target.rows.size == 1)) {
@@ -97,7 +97,7 @@ internal fun ExamEditor(active: Timetable, entries: List<ExamTable>, current: Ex
                     OutlinedButton({ pick(to) { to = it } }, Modifier.weight(1f)) { Text("结束 $to") }
                 }
                 if (from >= to) Text("结束时间需晚于开始时间", color = MaterialTheme.colorScheme.error)
-                if (active.term.weekOn(date) == null) Text("日期超出当前课表的学期，仍可在考试安排查看。")
+                if (active != null && active.term.weekOn(date) == null) Text("日期超出当前课表的学期，仍可在考试安排查看。")
             }
             field("cdxqmc")
             field("cdmc")
@@ -109,7 +109,7 @@ internal fun ExamEditor(active: Timetable, entries: List<ExamTable>, current: Ex
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Button({
-            val book = target ?: ExamTable(title.trim(), emptyList(), setOf(active.id))
+            val book = target ?: ExamTable(title.trim(), emptyList(), setOfNotNull(active?.id))
             val values = fields.mapValues { it.value.trim() }.toMutableMap()
             if (!keep) values["kssj"] = "$date($from-$to)"
             if (semester != null && !(original != null && book.rows.size == 1)) {

@@ -11,7 +11,7 @@ class DisplayStorageTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         fun prefs(id: String) = context.getSharedPreferences("test-display-$id", 0)
         val custom = DisplayOptions(17, 88, false, true, true, false, false,
-            background = 123, colors = mapOf("a" to 456))
+            background = 123, colors = mapOf("a" to 456), showExams = false)
         custom.save(prefs("one"))
         DisplayOptions(photo = "content://sample").save(prefs("two"))
         assertEquals(custom, prefs("one").options())

@@ -38,7 +38,7 @@ internal fun ShareScreen(table: Timetable, week: WeekSchedule, exams: List<Exam>
     var semester by rememberSaveable { mutableStateOf(true) }
     var teachers by rememberSaveable { mutableStateOf(display.teacher) }
     var rooms by rememberSaveable { mutableStateOf(display.room) }
-    var tests by rememberSaveable { mutableStateOf(true) }
+    var tests by rememberSaveable { mutableStateOf(display.showExams) }
     var message by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var pending by rememberSaveable { mutableStateOf<String?>(null) }

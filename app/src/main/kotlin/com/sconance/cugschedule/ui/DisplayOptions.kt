@@ -13,13 +13,14 @@ internal data class DisplayOptions(
     val time: Boolean = true,
     val background: Int? = null,
     val photo: String? = null,
-    val colors: Map<String, Int> = emptyMap()
+    val colors: Map<String, Int> = emptyMap(),
+    val showExams: Boolean = true
 ) {
     fun save(prefs: SharedPreferences) {
         val edit = prefs.edit().clear().putInt("font", font).putInt("height", height)
             .putBoolean("weekends", weekends).putBoolean("inactive", inactive)
             .putBoolean("teacher", teacher).putBoolean("room", room).putBoolean("time", time)
-            .putString("photo", photo)
+            .putString("photo", photo).putBoolean("showExams", showExams)
         background?.let { edit.putInt("background", it) }
         colors.forEach { (id, color) -> edit.putInt("course:$id", color) }
         edit.apply()
@@ -31,7 +32,8 @@ internal fun SharedPreferences.options() = DisplayOptions(
     getBoolean("weekends", true), getBoolean("inactive", false),
     getBoolean("teacher", false), getBoolean("room", true), getBoolean("time", true),
     all["background"] as? Int, getString("photo", null),
-    all.filterKeys { it.startsWith("course:") }.map { it.key.removePrefix("course:") to it.value as Int }.toMap()
+    all.filterKeys { it.startsWith("course:") }.map { it.key.removePrefix("course:") to it.value as Int }.toMap(),
+    getBoolean("showExams", true)
 )
 
 internal fun DisplayOptions.label(lesson: Lesson) = listOfNotNull(

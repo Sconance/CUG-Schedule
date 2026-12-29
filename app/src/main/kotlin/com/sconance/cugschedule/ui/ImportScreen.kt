@@ -43,11 +43,11 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
         key(active.id) { TableSettings(state, active, send) { configure = false } }
         return
     }
-    if (exams && active != null) {
+    if (exams) {
         if (lists.isFailure) {
             AlertDialog(onDismissRequest = { exams = false }, title = { Text("考试表读取失败，原数据已保留") },
                 confirmButton = { TextButton({ revision++; exams = false }) { Text("返回") } })
-        } else key(active.id) {
+        } else key(active?.id) {
             ExamScreen(active, state.catalog.tables, lists.getOrThrow(), loadWeek,
                 { book.save(it); revision++ }, { book.remove(it); revision++ }) { exams = false }
         }
@@ -127,20 +127,21 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
                     send(if (confirmed) ScheduleAction.EditCourse(CourseEdit.Confirmed(action.edit)) else action)
                 }
             }
-            ScheduleScreen(state, ::dispatch, exams = { week ->
-                lists.getOrNull().orEmpty().forWeek(week.term.timetableId, week.monday)
-            }, manageExams = { exams = true }) { dismiss ->
-                Column {
-                    DropdownMenuItem({ Text("分享课表") }, { dismiss(); sharing = true }, enabled = ready != null)
-                    DropdownMenuItem({ Text("课表管理") }, {
-                        dismiss()
-                        send(ScheduleAction.ClearTableResult)
-                        manage = true
-                    })
-                    DropdownMenuItem({ Text("课表设置与切换") }, { dismiss(); openSettings() }, enabled = active != null)
-                    DropdownMenuItem({ Text("考试安排") }, { dismiss(); exams = true }, enabled = active != null)
-                    DropdownMenuItem({ Text("教务导入") }, { dismiss(); browser = true })
-                    DropdownMenuItem({ Text("导入 .ics") }, { dismiss(); file.launch(arrayOf("*/*")) })
+            MainPage(false, { exams = true }) {
+                ScheduleScreen(state, ::dispatch, exams = { week ->
+                    lists.getOrNull().orEmpty().forWeek(week.term.timetableId, week.monday)
+                }, manageExams = { exams = true }) { dismiss ->
+                    Column {
+                        DropdownMenuItem({ Text("分享课表") }, { dismiss(); sharing = true }, enabled = ready != null)
+                        DropdownMenuItem({ Text("课表管理") }, {
+                            dismiss()
+                            send(ScheduleAction.ClearTableResult)
+                            manage = true
+                        })
+                        DropdownMenuItem({ Text("课表设置与切换") }, { dismiss(); openSettings() }, enabled = active != null)
+                        DropdownMenuItem({ Text("教务导入") }, { dismiss(); browser = true })
+                        DropdownMenuItem({ Text("导入 .ics") }, { dismiss(); file.launch(arrayOf("*/*")) })
+                    }
                 }
             }
             ConflictDialog(check)

@@ -103,7 +103,7 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
                         if (kotlin.math.abs(dx) > 56.dp.toPx()) move(if (dx < 0) 1 else -1)
                     }) { _, amount -> dx += amount }
                 }) {
-                    key(content.schedule) { WeekGrid(content.schedule, state.today, options, exams(content.schedule), manageExams, ::open) }
+                    key(content.schedule) { WeekGrid(content.schedule, state.today, options, if (options.showExams) exams(content.schedule) else emptyList(), manageExams, ::open) }
                 }
             }
         }
