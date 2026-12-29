@@ -1,6 +1,6 @@
 # CUG-Schedule 前端开发与联调指南
 
-第一次开发只需打开 [ScheduleScreen.kt](../app/src/main/kotlin/com/sconance/cugschedule/ui/ScheduleScreen.kt)。页面已采用七列周视图。左右滑动切周，点击日期切换时间轴，点击色块查看教师和教室。重叠课程合并为一个入口，详情列出全部课程。右上角导入菜单由 ImportHost 通过 imports 参数提供。模拟数据随应用提供，无需账号、服务器或校园网。
+第一次开发只需打开 [ScheduleScreen.kt](../app/src/main/kotlin/com/sconance/cugschedule/ui/ScheduleScreen.kt)。页面已采用七列周视图。左右滑动切周，点击日期切换时间轴，点击色块查看教师和教室。重叠课程合并为一个入口，详情列出全部课程。右上角「更多」中的导入菜单由 ImportHost 通过 imports 参数提供。模拟数据随应用提供，无需账号、服务器或校园网。
 
 ## 1. 跑起来
 
@@ -89,3 +89,11 @@ ScheduleScreen(
 ## 6. 课程管理
 
 [课程表单与增删改接入指南](courses.md)提供多个时间地点、单双周和自选周次的完整示例。详情可读取 Lesson，编辑须从 week.courses 取整门课。[单次调课、停课、补课与撤销](adjustments.md)共用课程编辑事件。[教务与 ICS 导入](import.md)已接入 ImportHost。云同步尚未开放。
+
+## 课表显示设置
+
+从「更多 → 显示设置」打开。DisplaySettings 编辑临时副本，保存后按 activeTableId 写入独立的 SharedPreferences，取消会丢弃本次修改。恢复默认后仍需保存。课程配色按 courseId 保存，输入六位 RGB 或选择预设。背景支持默认渐变、自选颜色和系统文件选择器中的图片。深色背景会调浅，图片会叠加浅色底以保证可读性。图片仅保留本地引用，原文件移除后需重选。
+
+课程字号范围为 9–20 sp，节次高度为 48–140 dp。周末默认显示，非本周课程和教师默认隐藏，教室和开课时间默认显示。字段开关只影响周视图卡片，详情保留完整信息。
+
+日期栏和课程列共用 DisplayOptions.dates。非本周课程由 WeekSchedule.placeholders 临时生成，只显示不占用本周实际课程和原调停课时段的常规安排，灰色标注，不参与导入、提醒和冲突计算。
