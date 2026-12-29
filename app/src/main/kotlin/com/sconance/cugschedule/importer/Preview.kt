@@ -7,7 +7,7 @@ internal const val MAX_ROWS = 5000
 internal const val MAX_BYTES = 2 * 1024 * 1024
 
 internal fun buildPreview(
-    table: Timetable, isNew: Boolean, parsed: ParsedSchedule, baseline: List<Course>
+    table: Timetable, isNew: Boolean, parsed: ParsedSchedule, baseline: List<Course>, school: Boolean = false
 ): ImportPreview {
     if (parsed.lessons.size > MAX_ROWS) throw ImportError("课程次数过多，请按学期拆分")
     val term = table.term
@@ -22,6 +22,8 @@ internal fun buildPreview(
             s.copy(room = s.room?.trim()?.ifBlank { null }))
     }
     fun Lesson.row() = ImportedLesson(name, teacher, slot())
+    val sync = if (school) compareSchool(table, baseline, valid, warnings,
+        parsed.complete && valid.size == parsed.lessons.size && valid.isNotEmpty()) else SchoolDiff()
     val seen = mutableSetOf<ImportedLesson>()
     val occupied = mutableMapOf<java.time.LocalDate, MutableList<Pair<ImportedLesson, Boolean>>>()
     fun add(row: ImportedLesson, existing: Boolean) {
@@ -39,6 +41,7 @@ internal fun buildPreview(
     val conflicts = mutableListOf<ImportConflict>()
     val incoming = mutableListOf<ImportedLesson>()
     for (row in valid.sortedWith(compareBy({ it.slot.date }, { it.slot.firstPeriod }))) {
+        if (row in sync.handled) continue
         if (row in seen) {
             duplicates.add(row)
             continue
@@ -53,5 +56,6 @@ internal fun buildPreview(
         incoming.add(row)
         add(row, false)
     }
-    return ImportPreview(table, isNew, incoming, duplicates, conflicts, warnings, baseline)
+    return ImportPreview(table, isNew, incoming, duplicates, conflicts, warnings, baseline, school,
+        sync.revisions, sync.missing, sync.linkable)
 }

@@ -47,7 +47,7 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit) {
                 is ImportState.Preview -> PreviewScreen(result.plan, back, send)
                 else -> Column(Modifier.safeDrawingPadding().padding(24.dp)) {
                     when (result) {
-                        is ImportState.Saved -> Text("已导入 ${result.lessons} 次课")
+                        is ImportState.Saved -> Text("新增 ${result.lessons} 次课 · 更新 ${result.choice.updates.size} 门 · 删除 ${result.choice.removals.size} 门 · 关联 ${result.choice.links.size} 门")
                         is ImportState.Failed -> Text(result.message)
                         else -> {
                             LinearProgressIndicator()
@@ -139,13 +139,48 @@ private fun ImportedLesson.label() =
 @Composable
 private fun PreviewScreen(plan: ImportPreview, back: () -> Unit, send: (ScheduleAction) -> Unit) {
     var include by remember(plan) { mutableStateOf(false) }
+    var choice by remember(plan) { mutableStateOf(SyncChoice()) }
+    val flagged = remember(plan) { plan.revisions.filter { it.conflicts.isNotEmpty() }.map { it.before.id }.toSet() }
+    val additions = remember(plan) { plan.courses(true).size }
+    val conflicts = remember(plan) {
+        flagged.size + plan.conflicting.distinctBy { it.name to it.teacher }.size
+    }
     val count = remember(plan, include) { plan.selected(include).size }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
         TextButton(onClick = back) { Text("返回选择课表") }
         Text(plan.table.name + " · " + plan.table.campus.label(), style = MaterialTheme.typography.titleLarge)
-        Text("可选 ${plan.lessons.size} 次 · 重复 ${plan.duplicates.size} 次 · 冲突 ${plan.conflicts.size} 处")
+        Text("待新增 $additions 门 · 可更新 ${plan.revisions.size} 门 · 可删除 ${plan.missing.size} 门")
+        Text("冲突 $conflicts 门 · 重复跳过 ${plan.duplicates.size} 次")
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(plan.warnings) { Text(it, color = MaterialTheme.colorScheme.error) }
+            items(plan.revisions) { change ->
+                val id = change.before.id
+                Pick("更新 · ${change.after.name}", id, choice.updates, include || id !in flagged) {
+                    choice = choice.copy(updates = it)
+                }
+                Text("本地  " + change.before.details.summary())
+                Text("教务  " + change.after.summary())
+                change.conflicts.forEach {
+                    Text("冲突 · " + it.incoming.label() + "\n与 " + it.other.label(),
+                        color = MaterialTheme.colorScheme.error)
+                }
+            }
+            if (plan.missing.isNotEmpty()) item {
+                Text("以下课程未在本次教务结果中出现。请核对学期，确认退课后再勾选删除。", color = MaterialTheme.colorScheme.error)
+            }
+            items(plan.missing) { old ->
+                Pick("删除 · ${old.details.name}  ${old.details.summary()}", old.id, choice.removals) {
+                    choice = choice.copy(removals = it)
+                }
+            }
+            if (plan.linkable.isNotEmpty()) item {
+                Text("旧版课程与教务完全一致。仅勾选需要今后跟随教务更新的课程。")
+            }
+            items(plan.linkable) { old ->
+                Pick("关联 · ${old.details.name}  ${old.details.summary()}", old.id, choice.links) {
+                    choice = choice.copy(links = it)
+                }
+            }
             items(plan.conflicts) {
                 Text("冲突 · " + it.incoming.label() + "\n" +
                     (if (it.otherIsExisting) "已有 " else "本批 ") + it.other.label(),
@@ -156,11 +191,31 @@ private fun PreviewScreen(plan: ImportPreview, back: () -> Unit, send: (Schedule
             }
             items(plan.duplicates) { Text("重复，跳过 · " + it.label()) }
         }
-        if (plan.conflicts.isNotEmpty()) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Checkbox(include, { include = it })
-            Text("同时保留冲突课程，不覆盖原课")
+        if (conflicts > 0) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Checkbox(include, {
+                include = it
+                if (!it) choice = choice.copy(updates = choice.updates - flagged)
+            })
+            Text("允许冲突课程并存，更新仍需勾选")
         }
-        Button(onClick = { send(ScheduleAction.ConfirmImport(include)) },
-            enabled = count > 0, modifier = Modifier.fillMaxWidth()) { Text("确认导入 $count 次课") }
+        Text("将新增 $count 次课 · 更新 ${choice.updates.size} 门 · 删除 ${choice.removals.size} 门 · 关联 ${choice.links.size} 门")
+        Button(onClick = { send(ScheduleAction.ConfirmImport(include, choice)) },
+            enabled = count > 0 || choice != SyncChoice(), modifier = Modifier.fillMaxWidth()) {
+            Text(if (choice.removals.isEmpty()) "确认导入" else "确认导入并删除 ${choice.removals.size} 门课")
+        }
+    }
+}
+
+private fun CourseDraft.summary() = listOfNotNull(teacher, meetings.joinToString("；") {
+    "周${"一二三四五六日"[it.day.value - 1]} ${it.firstPeriod}–${it.lastPeriod}节 " +
+        "${it.weeks.sorted().joinToString(",")}周 ${it.room.orEmpty()}"
+}).joinToString(" · ")
+
+@Composable
+private fun Pick(label: String, id: String, selected: Set<String>, enabled: Boolean = true,
+                 change: (Set<String>) -> Unit) {
+    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Checkbox(id in selected, { change(if (it) selected + id else selected - id) }, enabled = enabled)
+        Text(label, style = MaterialTheme.typography.titleSmall)
     }
 }

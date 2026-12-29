@@ -1,6 +1,7 @@
 package com.sconance.cugschedule.presentation
 
 import java.time.LocalDate
+import com.sconance.cugschedule.contract.SyncChoice
 import com.sconance.cugschedule.contract.ImportState
 import com.sconance.cugschedule.contract.ImportError
 import com.sconance.cugschedule.contract.ImportTarget
@@ -50,7 +51,7 @@ data class ScheduleUiState(
 
 sealed interface ScheduleAction {
     data class PreviewImport(val source: ScheduleSource, val target: ImportTarget) : ScheduleAction
-    data class ConfirmImport(val includeConflicts: Boolean = false) : ScheduleAction
+    data class ConfirmImport(val includeConflicts: Boolean = false, val choice: SyncChoice = SyncChoice()) : ScheduleAction
     data object CloseImport : ScheduleAction
     data class SelectTable(val id: String) : ScheduleAction
     data class EditTable(val edit: TableEdit) : ScheduleAction
@@ -116,8 +117,8 @@ class ScheduleViewModel(
                 val plan = (old.importState as? ImportState.Preview)?.plan ?: return
                 current.value = old.copy(importState = ImportState.Saving)
                 runImport {
-                    val id = repository.confirmImport(plan, action.includeConflicts)
-                    ImportState.Saved(id, plan.selected(action.includeConflicts).size)
+                    val id = repository.confirmImport(plan, action.includeConflicts, action.choice)
+                    ImportState.Saved(id, plan.selected(action.includeConflicts).size, action.choice)
                 }
             }
             ScheduleAction.CloseImport -> {

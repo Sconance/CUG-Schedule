@@ -62,11 +62,11 @@ class DemoScheduleRepository(
         }
         val baseline = if (target is ImportTarget.New) emptyList() else courseStore.read(table.term)
         return withContext(Dispatchers.IO) {
-            buildPreview(table, target is ImportTarget.New, source.parse(table), baseline)
+            buildPreview(table, target is ImportTarget.New, source.parse(table), baseline, source is com.sconance.cugschedule.importer.CugSource)
         }
     }
 
-    override suspend fun confirmImport(plan: ImportPreview, includeConflicts: Boolean): String = writes.withLock {
+    override suspend fun confirmImport(plan: ImportPreview, includeConflicts: Boolean, choice: SyncChoice): String = writes.withLock {
         val table = plan.table
         if (plan.isNew) {
             if (data.tables.any { it.id == table.id || it.name == table.name })
@@ -77,12 +77,26 @@ class DemoScheduleRepository(
         val additions = withContext(Dispatchers.Default) {
             plan.courses(includeConflicts).map { draft ->
                 if (draft.validate(table.term, table.campus) != null) throw ImportError("排课不合法，请重新预览")
-                Course(UUID.randomUUID().toString(), draft)
+                Course(UUID.randomUUID().toString(), draft, schoolName = draft.name.takeIf { plan.school })
             }
         }
-        if (additions.isEmpty()) throw ImportError("没有可写入的课程")
+        val updates = plan.revisions.filter { it.before.id in choice.updates }.associateBy { it.before.id }
+        if (updates.keys != choice.updates ||
+            !plan.missing.map { it.id }.containsAll(choice.removals) ||
+            !plan.linkable.map { it.id }.containsAll(choice.links) ||
+            updates.values.any { (!includeConflicts && it.conflicts.isNotEmpty()) ||
+                it.after.validate(table.term, table.campus) != null })
+            throw ImportError("选择无效或存在冲突，请重新预览")
+        val retained = plan.baseline.filterNot { it.id in choice.removals }.map { old ->
+            when (old.id) {
+                in updates -> old.copy(details = updates.getValue(old.id).after)
+                in choice.links -> old.copy(schoolName = old.details.name)
+                else -> old
+            }
+        }
+        if (additions.isEmpty() && retained == plan.baseline) throw ImportError("没有可写入的课程")
         withContext(NonCancellable) {
-            courseStore.replace(table.term, plan.baseline + additions)
+            courseStore.replace(table.term, retained + additions)
             if (plan.isNew) publish(TimetableCatalog(data.tables + table, data.defaultId ?: table.id))
         }
         table.id

@@ -6,7 +6,7 @@
 
 1. 在首页点「更多 → 教务导入」，应用内 WebView 打开[地大信息门户](https://i.cug.edu.cn/)。在学校网页内完成登录，并从门户进入教务系统，建立教务会话。不要在课表应用中另设账号密码输入框。
 2. 在学校网页内手动找到「学生个人课表」。应用只提供信息门户入口，不会直接打开教务地址。选择学年和学期，点「查询」，使用「表格」视图。等待目标课程显示后点底部「导入当前课表」。
-3. 选择已有课表追加，或新建并填写名称、开学日、总周数、校区。周次按目标表的有效第一周换算，请核对手动校准。预览中检查日期、节次、场地和冲突，再确认写入。取消或仅预览不会新建课表。
+3. 选择已有课表比对，或新建并填写名称、开学日、总周数、校区。周次按目标表的有效第一周换算，请核对手动校准。预览中检查日期、节次、场地和冲突，再确认写入。取消或仅预览不会新建课表。
 
 若出现「该页面无效」，点「更多 → 返回信息门户」，在门户内手动进入教务系统。若统一认证连接失败，请检查校园网络并点击「重试」。桌面浏览器的登录状态不会自动带入 Android。学校 HTTP 标准端口的普通页面链接会先转换为同域 HTTPS，保留路径和参数。不会通过明文 HTTP 提交表单。只允许学校 HTTPS 业务页面，提取按钮仅在 jwgl.cug.edu.cn 下读取显示中的课程格及是否存在其它课程。应用不读取账号、密码或 Cookie，不上传课表。WebView 自身可能保留登录会话，使用共享设备时请在学校页面退出账号。
 
@@ -29,13 +29,22 @@
 
 同一日期、起止节次、名称、老师和教室均一致的课次跳过。已调走或停掉的原课也参与查重，避免重复导入将其恢复。按实际出勤安排检查与已有课表及同批课次的节次重叠。默认跳过冲突涉及的所有新课次，勾选保留后全部追加，原课和变更均不覆盖。相同课名与教师在本批内合并，多组日期分别生成周次集合。不同老师分开保存。
 
+## 重复导入与教务同步
+
+再次查询同一学期，选择原课表。预览顶部统计候选课程门数，底部显示将新增的上课次数和已勾选的操作。核对学期后再提交。更新、删除和关联默认均不勾选。
+
+- 本版起，教务课程记录来源课名。同名且能唯一匹配时，整门对比教师、星期、节次、周次和教室。勾选更新后保留课程 ID 和颜色。更名可能显示为新课和旧课缺失，请人工核对。
+- 教务中未出现的已关联课程逐门选择删除。课表为空、存在待筛选、日期超出学期或解析失败时暂停更新和删除。页面可能只显示部分结果，缺失本身不能证明退课。
+- 旧数据没有来源信息。与教务完全一致时可勾选关联，后续导入才参与更新。手动添加或编辑、已有调停课记录的课程不会被同步覆盖。无法区分的同名多教师课程保留原状。
+- ICS 和其他普通来源仅追加、查重及检查冲突，不凭文件内容删除课程。冲突更新需先允许冲突，再逐门勾选。
+
 ## 给前端
 
 ImportHost 包裹原 ScheduleScreen。更换前端布局时保留以下状态流。
 
 - 选择来源得到 ScheduleSource，选择目标得到 ImportTarget.Existing(id) 或 ImportTarget.New(TableEdit.Create(...))。
-- 发送 ScheduleAction.PreviewImport(source, target)，观察 state.importState。Reading 可取消。Preview.plan 提供 lessons、duplicates、conflicts、warnings 和 courses(includeConflicts)。数量按上课次数统计。
-- 用户确认后发送 ScheduleAction.ConfirmImport(includeConflicts)。Saving 禁用重复操作。提交前再次检查目标，发生变化时重新预览。成功后自动打开目标表，不改变原有默认表。
+- 发送 ScheduleAction.PreviewImport(source, target)，观察 state.importState。Reading 可取消。Preview.plan 提供 lessons、duplicates、conflicts、warnings 和 courses(includeConflicts)。lessons 按课次统计，revisions、missing、linkable 按课程统计。
+- 用户确认后发送 ScheduleAction.ConfirmImport(includeConflicts, SyncChoice(updates, removals, links))，三个集合均为本地课程 ID。Saving 禁用重复操作。提交前再次检查目标，发生变化时重新预览。成功后自动打开目标表，不改变原有默认表。
 - 取消或消费结果发送 ScheduleAction.CloseImport。新来源实现 ScheduleSource.parse(table)，归一化为 ParsedSchedule 和 ImportedLesson，无需自行操作课程文件。不要在日志、测试或提交中放入真实网页、身份信息或会话数据。
 
 ## 验证范围

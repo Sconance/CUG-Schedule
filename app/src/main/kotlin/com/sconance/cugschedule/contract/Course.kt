@@ -27,7 +27,8 @@ data class CourseDraft(
     val teacher: String? = null
 )
 
-data class Course(val id: String, val details: CourseDraft, val changes: List<LessonChange> = emptyList())
+data class Course(val id: String, val details: CourseDraft, val changes: List<LessonChange> = emptyList(),
+                  val schoolName: String? = null, val locallyEdited: Boolean = false)
 
 sealed interface CourseEdit {
     sealed interface Adjust : CourseEdit {

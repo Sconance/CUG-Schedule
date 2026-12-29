@@ -46,6 +46,7 @@ class CugSource(private val json: String) : ScheduleSource {
         val rows = grid.getJSONArray("rows")
         if (rows.length() == 0) throw ImportError("请查询目标学期并切换到表格视图")
         val lessons = mutableListOf<ImportedLesson>()
+        var complete = true
         var budget = 50000
         val warnings = linkedSetOf<String>()
         if (grid.optBoolean("other")) warnings.add("页面底部的其它课程未排定节次，未写入周课表")
@@ -53,6 +54,7 @@ class CugSource(private val json: String) : ScheduleSource {
             val row = rows.getJSONObject(i)
             val name = row.optString("name").trim().removePrefix("【调】").trim().trimEnd('*', '＊').trim()
             if (row.optBoolean("pending")) {
+                complete = false
                 warnings.add("$name 待筛选，已跳过")
                 continue
             }
@@ -86,6 +88,7 @@ class CugSource(private val json: String) : ScheduleSource {
                 for (week in weeks) {
                     val date = table.term.firstMonday.plusWeeks(week - 1L).with(day)
                     if (table.term.weekOn(date) != week) {
+                        complete = false
                         warnings.add("$name 部分日期不在目标学期，已跳过")
                         continue
                     }
@@ -94,10 +97,11 @@ class CugSource(private val json: String) : ScheduleSource {
             } catch (e: ImportError) {
                 throw e
             } catch (_: Exception) {
+                complete = false
                 warnings.add("第 " + (i + 1) + " 个课程块未识别，请核对 $name")
             }
             if (lessons.size > MAX_ROWS) throw ImportError("课程过多，请检查查询结果")
         }
-        return ParsedSchedule(lessons, warnings.toList())
+        return ParsedSchedule(lessons, warnings.toList(), complete)
     }
 }

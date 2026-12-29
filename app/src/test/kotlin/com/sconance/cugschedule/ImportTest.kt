@@ -115,7 +115,12 @@ class ImportTest {
         assertEquals(4, repo.loadWeek("demo", 1).courses.size)
         assertEquals(2, repo.loadWeek("demo", 1).lessons.size)
         val next = repo.previewImport(source, existing)
-        repo.confirmImport(next, true)
+        val revision = next.revisions.single()
+        assertEquals("甲", revision.before.details.name)
+        val choice = SyncChoice(updates = setOf(revision.before.id))
+        assertTrue(runCatching { repo.confirmImport(next, false, choice) }.exceptionOrNull() is ImportError)
+        repo.confirmImport(next, true, choice)
+        assertEquals(1, repo.loadWeek("demo", 1).courses.count { it.details.name == "甲" })
         assertEquals(3, repo.loadWeek("demo", 1).lessons.size)
     }
 

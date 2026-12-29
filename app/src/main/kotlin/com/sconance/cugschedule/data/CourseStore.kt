@@ -74,13 +74,14 @@ class LocalCourseStore(private val directory: File, private val showSamples: Boo
                 LessonChange(c.getString("occurrence"), week, target)
             }
             Course(row.getString("id"), CourseDraft(row.getString("name"), meetings,
-                row.optString("teacher").ifBlank { null }), exceptions)
+                row.optString("teacher").ifBlank { null }), exceptions,
+                row.optString("schoolName").ifBlank { null }, row.optBoolean("edited"))
         }
     }
 
     private fun encode(courses: List<Course>): String {
         val rows = JSONArray()
-        for ((id, details, changes) in courses) {
+        for ((id, details, changes, schoolName, edited) in courses) {
             val slots = JSONArray()
             for (m in details.meetings) {
                 slots.put(JSONObject().put("day", m.day.value).put("first", m.firstPeriod)
@@ -96,7 +97,8 @@ class LocalCourseStore(private val directory: File, private val showSamples: Boo
                 }
                 exceptions.put(item)
             }
-            rows.put(JSONObject().put("changes", exceptions).put("id", id).put("name", details.name)
+            rows.put(JSONObject().put("schoolName", schoolName).put("edited", edited)
+                .put("changes", exceptions).put("id", id).put("name", details.name)
                 .put("teacher", details.teacher).put("meetings", slots))
         }
         return rows.toString()
