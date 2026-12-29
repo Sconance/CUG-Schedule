@@ -62,6 +62,11 @@ class IcsSource(private val text: String) : ScheduleSource {
         var budget = 100000
         for ((index, fields) in events.withIndex()) {
             fun field(key: String) = fields.find { it.name == key }
+            if (field("X-CUG-KIND")?.value == "EXAM") {
+                warnings.add("日历中的考试未写入普通课程")
+                continue
+            }
+            val overrideCampus = Campus.entries.find { it.name == field("X-CUG-CAMPUS")?.value }
             if (field("STATUS")?.value.equals("CANCELLED", true)) continue
             val name = field("SUMMARY")?.value?.unescape()?.trim().orEmpty()
             val label = name.ifEmpty { "事件 ${index + 1}" }
@@ -123,13 +128,13 @@ class IcsSource(private val text: String) : ScheduleSource {
                         emitted++
                         if (cursor.toInstant() !in excluded && cursor.toLocalDate() !in dates) {
                             val finish = local.plus(duration)
-                            val periods = table.campus.scheduleOn(date).periods
+                            val periods = (overrideCampus ?: table.campus).scheduleOn(date).periods
                             val first = periods.find { it.start == local.toLocalTime() }
                             val last = periods.find { it.end == finish.toLocalTime() }
                             when {
                                 date < table.term.startsOn -> outside++
                                 first == null || last == null || finish.toLocalDate() != date -> skipped++
-                                else -> rows.add(ImportedLesson(name, teacher, LessonSlot(date, first.number, last.number, room)))
+                                else -> rows.add(ImportedLesson(name, teacher, LessonSlot(date, first.number, last.number, room, overrideCampus)))
                             }
                             if (rows.size > MAX_ROWS) throw ImportError("日历课程次数过多")
                         }

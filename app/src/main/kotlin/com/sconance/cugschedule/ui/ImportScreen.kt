@@ -107,6 +107,14 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
         else -> {
             val check = rememberConflictCheck()
             val ready = (state.content as? WeekContent.Ready)?.schedule
+            var sharing by rememberSaveable { mutableStateOf(false) }
+            if (sharing && active != null && ready != null) {
+                val linked = remember(lists, active.id) {
+                    lists.getOrNull()?.filter { active.id in it.targets }?.flatMap { it.rows }?.distinct()
+                }
+                ShareScreen(active, ready, linked) { sharing = false }
+                return
+            }
             fun dispatch(action: ScheduleAction) {
                 if (action !is ScheduleAction.EditCourse || active == null || ready == null ||
                     action.edit is CourseEdit.Cancel || action.edit is CourseEdit.Delete) {
@@ -123,6 +131,7 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
                 lists.getOrNull().orEmpty().forWeek(week.term.timetableId, week.monday)
             }, manageExams = { exams = true }) { dismiss ->
                 Column {
+                    DropdownMenuItem({ Text("分享课表") }, { dismiss(); sharing = true }, enabled = ready != null)
                     DropdownMenuItem({ Text("课表管理") }, {
                         dismiss()
                         send(ScheduleAction.ClearTableResult)
