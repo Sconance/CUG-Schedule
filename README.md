@@ -1,31 +1,71 @@
-# CUG-Schedule
+<h1 align="center">CUG 课程表</h1>
 
-面向中国地质大学（武汉）的非官方 Android 课程表，使用 Kotlin、Jetpack Compose 和 Material 3。
+<p align="center">为中国地质大学（武汉）同学设计的非官方 Android 课程表</p>
 
-**[前端开发与联调指南](docs/frontend.md)** · [页面入口](app/src/main/kotlin/com/sconance/cugschedule/ui/ScheduleScreen.kt) · [数据接口](app/src/main/kotlin/com/sconance/cugschedule/contract/ScheduleContract.kt)
+<p align="center">
+  <img alt="Android 8.0 及以上" src="https://img.shields.io/badge/Android-8.0%2B-25865A?logo=android&logoColor=white">
+  <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-7F52FF?logo=kotlin&logoColor=white">
+  <img alt="Jetpack Compose" src="https://img.shields.io/badge/Jetpack%20Compose-2457A5?logo=jetpackcompose&logoColor=white">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-167B88"></a>
+</p>
 
-首次打开时可手动添加课程，也可从「设置 → 导入与同步」进入[教务课表、考试或 ICS 导入](docs/import.md)。课表和考试表均可离线查看。
+<p align="center">
+  <a href="https://github.com/Sconance/CUG-Schedule/releases">版本发布</a> ·
+  <a href="#快速上手">快速上手</a> ·
+  <a href="docs/import.md">导入指南</a> ·
+  <a href="https://github.com/Sconance/CUG-Schedule/issues">问题反馈</a>
+</p>
 
-支持[多课表管理](docs/timetables.md)、[学期设置与周次校准](docs/term.md)、[校区作息与换季周](docs/campus.md)、校区偏好保存、[手动课程管理](docs/courses.md)和[单次调课、停课、补课与撤销](docs/adjustments.md)。
+从教务系统导入课程和考试，在一张周课表里查看上课时间、教室和考场。南望山与未来城的课程可以排在同一天，每节课按所在校区的作息显示。导入后，离线也能查课。
 
-## 外观
+| 经典课表 | 山岚玻璃 | 考试安排 | 设置 |
+| :---: | :---: | :---: | :---: |
+| ![经典风格的七天课表](docs/screenshots/classic.png) | ![山岚背景与悬浮导航](docs/screenshots/glass.png) | ![考试日期、考场与座位号](docs/screenshots/exams.png) | ![课表管理与显示设置](docs/screenshots/settings.png) |
 
-在「设置 → 主题与课表显示 → 界面风格」选择经典或山岚玻璃并保存。风格全局生效，背景图片、透明度、课程配色和排版按课表保存。选择默认背景可恢复山岚。
+## 主要功能
 
-## 教务同步
+- **双校区作息**　南望山校区按日期自动调整作息，未来城校区全年固定。同一门课的不同上课时段可以分别设置校区。
+- **多张课表**　按学期新建或复制课表，设置开学日期和教学周数。可以手动校准当前周，也可以在启动时恢复上次查看的课表。
+- **调课与冲突检查**　支持单双周、自选周次和多个上课地点。单次调课、停课、补课都能撤销。课程与考试重叠时，按实际起止时间提示冲突。
+- **教务增量同步**　课程优先按课程代码和教学班匹配。考试重复导入自动去重，时间、考场或座位号变化时可逐场确认，保留手动维护的记录。
+- **考试安排**　可独立管理多张考试表，切换周视图和列表，也可将考试关联到课表，按实际日期和时间显示。
+- **外观与分享**　经典和山岚玻璃两种风格均支持自定义背景、课程颜色和字号。可分享高清周课表图片，或将单周、整学期安排导出为 ICS 日历。
 
-考试表支持增量导入，自动跳过重复场次。时间、考场和座位号变化可逐场确认，手动维护的考试保留。课程优先按课程代码与教学班匹配。
+## 快速上手
 
-## 课表与考试
+需要 Android 8.0 或更高版本。前往 [GitHub Releases](https://github.com/Sconance/CUG-Schedule/releases) 查看可用安装包。若暂无 APK，可按下方步骤从源码构建。
 
-- 左右滑动切周，点周次跳转。南望山作息调整当天，日期与「夏」或「冬」上下轮换。课程页支持按课程名或教师搜索。
-- 考试表提供周视图和列表。列表可筛选显示字段，时间待定的考试可先保存，再补充时间。
-- 在「设置」中选择启动课表，调整主题、排版密度、课程圆角、背景透明度和显示内容，也可分享高清图片、导出 ICS 或检查更新。
+1. 打开 **设置 → 导入与同步 → 教务课表导入 / 同步**，在应用内登录地大信息门户。
+2. 从门户进入 **教务管理 → 学生个人课表**，选好学年和学期，以表格视图查询，点击 **导入当前课表**。
+3. 新建课表或选择已有课表，核对校区、开学日期和总周数，检查预览中的课程与冲突后确认。
+4. 若要加入考试，在 **导入与同步 → 教务考试导入** 中打开考试信息查询，导入后选择考试表及要关联的课表。
 
-使用 Android Studio 打开仓库根目录，使用 JDK 21 和 Android SDK 37，在 Android 8.0 及以上设备运行 app。
+也可以直接点课表上的 **＋** 手动添加课程，或从本地导入 `.ics` 文件。
 
-Windows PowerShell 下执行以下命令验证工程。
+## 数据与隐私
 
-```powershell
-.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+课表、考试和显示偏好保存在设备本地。教务登录在学校网页中完成，应用从当前页面读取排课或考试信息。应用内浏览器可能保留登录状态，在共用设备上使用后请从学校网页退出登录。
+
+## 从源码构建
+
+使用 JDK 21 和 Android SDK Platform 37。用 Android Studio 打开项目根目录，同步 Gradle 后运行 `app` 模块，或在终端执行以下命令。
+
+```sh
+git clone https://github.com/Sconance/CUG-Schedule.git
+cd CUG-Schedule
+./gradlew :app:assembleDebug
 ```
+
+Windows PowerShell 下将最后一行换为 `.\gradlew.bat :app:assembleDebug`。安装包位于 `app/build/outputs/apk/debug/app-debug.apk`。
+
+## 反馈与贡献
+
+欢迎通过 [Issues](https://github.com/Sconance/CUG-Schedule/issues) 反馈问题或提出建议。遇到导入异常时，请附上应用版本、Android 版本和复现步骤，截图前遮住姓名、学号和座位号。
+
+参与开发可查阅[前端开发指南](docs/frontend.md)、[校区作息](docs/campus.md)、[学期管理](docs/term.md)、[课程管理](docs/courses.md)和[调停补课](docs/adjustments.md)。
+
+## 许可证
+
+本项目采用 [MIT License](LICENSE)。
+
+Copyright © 2026 Sconance
