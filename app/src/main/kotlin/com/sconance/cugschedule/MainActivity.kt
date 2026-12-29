@@ -22,6 +22,7 @@ import com.sconance.cugschedule.data.LocalCourseStore
 import com.sconance.cugschedule.data.LocalCatalogSettings
 import com.sconance.cugschedule.presentation.ScheduleViewModel
 import com.sconance.cugschedule.ui.ImportHost
+import com.sconance.cugschedule.ui.UpdateHost
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<ScheduleViewModel> {
@@ -72,7 +73,7 @@ class MainActivity : ComponentActivity() {
                     getSharedPreferences("general", MODE_PRIVATE).edit().putString("lastTable", id).apply()
                 }
             }
-            CugTheme { ImportHost(state, model::dispatch, model::weekForConflictCheck) }
+            CugTheme { UpdateHost { ImportHost(state, model::dispatch, model::weekForConflictCheck) } }
         }
     }
 }

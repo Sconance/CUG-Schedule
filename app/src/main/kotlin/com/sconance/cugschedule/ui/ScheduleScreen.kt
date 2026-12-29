@@ -49,11 +49,15 @@ internal val palette = listOf(0xFF2966DE, 0xFFE99316, 0xFF008975, 0xFFCE4277,
 // Resolve once per semester, never persist generated colours as manual overrides.
 internal fun DisplayOptions.resolved(courses: List<Course>): DisplayOptions {
     if (courses.isEmpty()) return this
-    val assigned = colors.toMutableMap()
-    val available = palette.map { it.toArgb() }.sortedBy { it in colors.values }
+    val groups = courses.groupBy { it.details.name.trim() }
+    val chosen = groups.mapValues { (_, group) -> group.firstNotNullOfOrNull { colors[it.id] } }
+    val used = chosen.values.toSet()
+    val available = palette.map { it.toArgb() }.sortedBy { it in used }
     var index = 0
-    for (course in courses) {
-        if (course.id !in assigned) assigned[course.id] = available[index++ % available.size]
+    val assigned = mutableMapOf<String, Int>()
+    for ((name, group) in groups) {
+        val color = chosen[name] ?: available[index++ % available.size]
+        group.forEach { assigned[it.id] = color }
     }
     return copy(colors = assigned)
 }

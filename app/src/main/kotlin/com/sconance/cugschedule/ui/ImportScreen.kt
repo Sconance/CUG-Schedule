@@ -184,7 +184,9 @@ private fun TargetScreen(state: ScheduleUiState, close: () -> Unit, school: Bool
     val tables = state.catalog.tables
     var id by rememberSaveable { mutableStateOf(state.activeTableId) }
     var name by rememberSaveable { mutableStateOf("") }
-    var date by rememberSaveable { mutableStateOf((state.term?.startDate ?: state.today).toString()) }
+    val defaultDate = LocalUpdates.current.semester.start
+    var userDate by rememberSaveable { mutableStateOf<String?>(null) }
+    val date = userDate ?: defaultDate.toString()
     var count by rememberSaveable { mutableStateOf((state.term?.weekCount ?: 20).toString()) }
     val preferred = defaultCampus()
     var campus by rememberSaveable { mutableStateOf(preferred) }
@@ -215,7 +217,7 @@ private fun TargetScreen(state: ScheduleUiState, close: () -> Unit, school: Bool
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     FormSection("新建课表")
                     OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("课表名称") }, singleLine = true)
-                    DateButton(start ?: state.today) { date = it.toString() }
+                    DateButton(start ?: state.today) { userDate = it.toString() }
                     OutlinedTextField(count, { count = it.filter(Char::isDigit).take(3) }, Modifier.fillMaxWidth(),
                         label = { Text("学期总周数") }, singleLine = true, isError = weeks == null || weeks <= 0)
                     CampusPair(campus, preferred) { campus = it }

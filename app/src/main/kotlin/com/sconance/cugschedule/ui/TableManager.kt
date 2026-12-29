@@ -82,7 +82,8 @@ internal fun TableManager(state: ScheduleUiState, send: (ScheduleAction) -> Unit
     op?.let { action ->
         val old = detail
         var name by remember(action, old?.id) { mutableStateOf(if (action == Operation.COPY) "${old?.name} 副本" else "") }
-        var date by remember(action) { mutableStateOf(state.term?.startDate ?: state.today.minusDays(state.today.dayOfWeek.value - 1L)) }
+        var userDate by remember(action) { mutableStateOf<java.time.LocalDate?>(null) }
+        val date = userDate ?: LocalUpdates.current.semester.start
         var weeks by remember(action) { mutableStateOf((state.term?.weekCount ?: 20).toString()) }
         val preferred = defaultCampus()
         var campus by remember(action) { mutableStateOf(preferred) }
@@ -92,7 +93,7 @@ internal fun TableManager(state: ScheduleUiState, send: (ScheduleAction) -> Unit
                 else OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("课表名称") }, singleLine = true)
                 if (action == Operation.COPY) Text("复制学期、校区、课程和调课记录。显示偏好和考试关联独立设置。")
                 if (action == Operation.CREATE) {
-                    DateButton(date) { date = it }
+                    DateButton(date) { userDate = it }
                     OutlinedTextField(weeks, { weeks = it.filter(Char::isDigit).take(3) }, Modifier.fillMaxWidth(), label = { Text("总周数") }, singleLine = true)
                     CampusPair(campus, preferred) { campus = it }
                 }

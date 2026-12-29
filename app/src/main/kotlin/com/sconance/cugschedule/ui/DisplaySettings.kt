@@ -55,6 +55,7 @@ internal fun DisplaySettings(initial: DisplayOptions, courses: List<Course>,
                              close: () -> Unit, save: (DisplayOptions) -> Unit) {
     var draft by remember { mutableStateOf(initial) }
     val previewColors = remember(courses, draft.colors) { draft.resolved(courses) }
+    val groups = remember(courses) { courses.groupBy { it.details.name.trim() }.toSortedMap() }
     var picker by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val appearance = remember(context) { context.getSharedPreferences("appearance", 0) }
@@ -143,12 +144,15 @@ internal fun DisplaySettings(initial: DisplayOptions, courses: List<Course>,
                 }
                 HorizontalDivider()
                 FormSection("课程颜色")
-                courses.sortedBy { it.details.name }.forEach { course ->
+                Text("同名课程共用一种颜色，教师和上课地点可以不同。", style = MaterialTheme.typography.bodySmall)
+                groups.forEach { (name, group) ->
+                    val course = group.first()
                     Row(Modifier.fillMaxWidth().clickable { picker = course.id }.padding(vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(22.dp).background(previewColors.color(course.id, course.details.name), CircleShape))
                         Spacer(Modifier.width(12.dp))
-                        Text(listOfNotNull(course.details.name, course.details.teacher).joinToString(" · "))
+                        Text(name, Modifier.weight(1f))
+                        Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -157,36 +161,15 @@ internal fun DisplaySettings(initial: DisplayOptions, courses: List<Course>,
         val course = courses.find { it.id == id }
         val current = if (course == null) draft.background ?: 0xFFD5E3F4.toInt()
             else previewColors.color(id, course.details.name).toArgb()
-        var hex by remember(id) { mutableStateOf("%06X".format(current and 0xffffff)) }
-        val rgb = hex.takeIf { it.length == 6 }?.toIntOrNull(16)?.or(0xff000000.toInt())
-        FormPageDialog(onDismissRequest = { picker = null }, title = { Text(course?.details?.name ?: "背景颜色") },
-            text = {
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    FormSection("预设颜色")
-                    (palette + listOf(Color(0xFFFBE8DD), Color(0xFFE1F3E9), Color(0xFFEDE4FE), Color.White))
-                        .chunked(4).forEach { row ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                                row.forEach { color ->
-                                    TextButton({ hex = "%06X".format(color.toArgb() and 0xffffff) },
-                                        Modifier.size(48.dp), contentPadding = PaddingValues(0.dp)) {
-                                        Box(Modifier.size(32.dp).background(color, CircleShape)
-                                            .border(1.dp, Color.Gray, CircleShape))
-                                    }
-                                }
-                            }
-                        }
-                    FormSection("自定义颜色")
-                    OutlinedTextField(hex, { hex = it.removePrefix("#").filter { c -> c in "0123456789abcdefABCDEF" }.take(6) },
-                        Modifier.fillMaxWidth(), label = { Text("六位色值 RRGGBB") }, singleLine = true,
-                        trailingIcon = { rgb?.let { Box(Modifier.size(24.dp).background(Color(it), CircleShape)) } })
-                }
-            }, confirmButton = {
-                TextButton({
-                    if (rgb != null) draft = if (course == null) draft.copy(background = rgb, photo = null)
-                        else draft.copy(colors = draft.colors + (id to rgb))
-                    picker = null
-                }, enabled = rgb != null) { Text("确定") }
-            }, dismissButton = { TextButton({ picker = null }) { Text("取消") } })
+        ColorChooser(course?.details?.name ?: "背景颜色", current, { picker = null }) { rgb ->
+            draft = if (course == null) draft.copy(background = rgb, photo = null)
+            else {
+                val ids = groups.getValue(course.details.name.trim()).map { it.id }
+                draft.copy(colors = if (rgb == null) draft.colors - ids.toSet()
+                    else draft.colors + ids.associateWith { rgb })
+            }
+            picker = null
+        }
     }
 }
 

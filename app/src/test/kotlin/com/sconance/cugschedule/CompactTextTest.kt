@@ -10,11 +10,12 @@ class CompactTextTest {
         assertEquals("Java", balancedName("Java", 39f, 12f))
     }
 
-    @Test fun distinctColorsForSameNamedClassesPreserveManualChoice() {
-        val courses = (1..12).map { Course(it.toString(), CourseDraft("实验", emptyList())) }
+    @Test fun sameNamedClassesShareManualChoiceRegardlessOfTeacher() {
+        val courses = (1..12).map { Course(it.toString(), CourseDraft("实验", emptyList(), teacher = "老师" + it)) }
         val options = DisplayOptions(colors = mapOf("5" to 0xff123456.toInt()))
         val resolved = options.resolved(courses)
-        assertEquals(12, resolved.colors.values.toSet().size)
+        assertEquals(12, resolved.colors.size)
+        assertEquals(setOf(0xff123456.toInt()), resolved.colors.values.toSet())
         assertEquals(0xff123456.toInt(), resolved.colors["5"])
         assertEquals(1, options.colors.size)
         assertEquals(resolved.colors, options.resolved(courses).colors)
