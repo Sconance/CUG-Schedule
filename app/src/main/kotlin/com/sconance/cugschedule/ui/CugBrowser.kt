@@ -15,7 +15,8 @@ import com.sconance.cugschedule.importer.*
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-internal fun CugBrowser(onClose: () -> Unit, onExtract: (CugSource) -> Unit) {
+internal fun CugBrowser(onClose: () -> Unit, onExams: ((List<Exam>) -> Unit)? = null,
+                        onExtract: (CugSource) -> Unit = {}) {
     var web by remember { mutableStateOf<WebView?>(null) }
     var host by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -159,14 +160,24 @@ internal fun CugBrowser(onClose: () -> Unit, onExtract: (CugSource) -> Unit) {
                 onClick = {
                     val view = web ?: return@Button
                     if (schoolHost(view.url) != "jwgl.cug.edu.cn") return@Button
-                    view.evaluateJavascript(GRID_SCRIPT) { json ->
+                    view.evaluateJavascript(if (onExams == null) GRID_SCRIPT else examScript) { json ->
                         if (web !== view || schoolHost(view.url) != "jwgl.cug.edu.cn") return@evaluateJavascript
                         if (json.isNullOrBlank() || json == "null")
-                            error = "请在教务系统内查询课表并选择表格视图"
+                            error = if (onExams == null) "请在教务系统内查询课表并选择表格视图"
+                                else "请进入考试信息查询并显示结果"
+                        else if (onExams != null) {
+                            try {
+                                onExams(parseExams(json))
+                            } catch (e: com.sconance.cugschedule.contract.ImportError) {
+                                error = e.message
+                            } catch (_: org.json.JSONException) {
+                                error = "考试表格格式无法识别"
+                            }
+                        }
                         else onExtract(CugSource(json))
                     }
                 }
-            ) { Text("导入当前课表") }
+            ) { Text(if (onExams == null) "导入当前课表" else "导入当前考试") }
         }
     }
 }

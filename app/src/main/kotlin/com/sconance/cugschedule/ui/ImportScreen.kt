@@ -22,6 +22,12 @@ import java.time.LocalDate
 @Composable
 fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit) {
     val resolver = LocalContext.current.applicationContext.contentResolver
+    var exams by rememberSaveable { mutableStateOf(false) }
+    val active = state.catalog.tables.find { it.id == state.activeTableId }
+    if (exams && active != null) {
+        key(active.id) { ExamScreen(active.id, active.name) { exams = false } }
+        return
+    }
     var browser by remember { mutableStateOf(false) }
     var source by remember { mutableStateOf<ScheduleSource?>(null) }
     val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
@@ -71,6 +77,7 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit) {
         }
         else -> ScheduleScreen(state, send) { dismiss ->
             Column {
+                DropdownMenuItem({ Text("考试安排") }, { dismiss(); exams = true }, enabled = active != null)
                 DropdownMenuItem({ Text("教务导入") }, { dismiss(); browser = true })
                 DropdownMenuItem({ Text("导入 .ics") }, { dismiss(); file.launch(arrayOf("*/*")) })
             }
