@@ -61,7 +61,7 @@ internal fun ConflictDialog(check: ConflictCheck) {
         check.busy -> AlertDialog(onDismissRequest = {}, confirmButton = {},
             text = { Text("正在检查时间冲突…") })
         check.failed -> AlertDialog(onDismissRequest = { check.failed = false },
-            text = { Text("无法读取完整安排，尚未保存。请返回后重试。") },
+            text = { Text("读取安排失败，请返回重试。") },
             confirmButton = { TextButton({ check.failed = false }) { Text("返回修改") } })
         conflicts.isNotEmpty() -> FormPageDialog(onDismissRequest = { check.finish(false) },
             title = { Text("发现 ${conflicts.size} 处时间冲突") },

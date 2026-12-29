@@ -2,7 +2,7 @@
 
 ## 接入
 
-校区跟随课表保存。每张表有独立学期，使用 Term.timetableId 定位课表。未设置时暂用南望山。应用使用 SharedPreferences 保存校区，单测无参数构造的数据源只保存在内存中。
+校区跟随课表保存。每张表有独立学期，使用 Term.timetableId 定位课表。新表预选全局默认校区。应用使用 SharedPreferences 保存校区，单测无参数构造的数据源只保存在内存中。
 
 在学期加载完成后开放校区选择。当前值从 WeekContent.Ready.schedule.campus 读取。选择后发送下列事件之一，ViewModel 保留当前周并重新读取数据。
 
@@ -30,8 +30,8 @@ val time = week.timeOf(lesson)
 
 - 周内未点选日期时优先今天，查看其他周默认周一。days 按周一到周日排序，值为 SUMMER、WINTER 或 YEAR_ROUND。
 - week.periods 为兼容原接口保留的周一节次表，仅可用于计算行数。课卡、详情和未来提醒统一用 timeOf。返回 null 表示不属于本周或节次不合法。未来城第 11、12 节切到南望山后应提示节次不适用，保留课程并提示修改，不能偷偷移到第 10 节。
-- 联调跳到示例第 4 周（2026-09-28 至 10-04）。南望山周三第 5 节 14:30，周四 14:00。切到未来城，整周第 5 节均为 14:00，隐藏换季提示。重启后检查校区是否保留。日期示例不代表节假日实际排课。
+- 跳到示例第 4 周（2026-09-28 至 10-04）。南望山周三第 5 节 14:30，周四 14:00。切到未来城，整周第 5 节均为 14:00，隐藏换季提示。重启后检查校区是否保留。
 
 ## 预设依据
 
-依据[学校夏季通知](https://sft.cug.edu.cn/info/1051/10819.htm)、[国庆作息通知](https://zyxy.cug.edu.cn/info/1059/8063.htm)和[未来城冬季节次](https://bksy.cug.edu.cn/info/1510/2162.htm)，将历年日期作为每年重复的预设。南望山校区自 [5 月 1 日](https://lsgxy.cug.edu.cn/info/1028/4936.htm)和 [10 月 1 日](https://au.cug.edu.cn/info/1096/15864.htm)起调整作息时间。未来城全年使用同一套时间。每节 45 分钟。学校若调整日期或节次，需更新 CampusSchedule.kt，当前不在线抓取通知。
+依据[学校夏季通知](https://sft.cug.edu.cn/info/1051/10819.htm)、[国庆作息通知](https://zyxy.cug.edu.cn/info/1059/8063.htm)和[未来城冬季节次](https://bksy.cug.edu.cn/info/1510/2162.htm)，将历年日期作为每年重复的预设。南望山校区自 [5 月 1 日](https://lsgxy.cug.edu.cn/info/1028/4936.htm)和 [10 月 1 日](https://au.cug.edu.cn/info/1096/15864.htm)起调整作息时间。未来城全年使用同一套时间。每节 45 分钟。作息规则定义在 CampusSchedule.kt。

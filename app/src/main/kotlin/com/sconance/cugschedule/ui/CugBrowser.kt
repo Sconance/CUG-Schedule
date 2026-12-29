@@ -116,7 +116,7 @@ internal fun CugBrowser(onClose: () -> Unit, onExams: ((List<Exam>) -> Unit)? = 
                                 when {
                                     secure == null -> error = when (request.url.scheme) {
                                         "http", "https" -> "已拦截非学校域名或非常规端口的链接"
-                                        else -> "门户请求打开其他应用，暂不支持此跳转"
+                                        else -> "请在信息门户内打开教务管理"
                                     }
                                     request.method != "GET" -> error = "无法安全转发 HTTP 表单"
                                     ++upgrades > 5 -> error = "门户反复跳回 HTTP，已停止跳转"

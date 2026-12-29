@@ -3,7 +3,7 @@ package com.sconance.cugschedule
 import com.sconance.cugschedule.contract.*
 import com.sconance.cugschedule.data.DemoScheduleRepository
 import com.sconance.cugschedule.presentation.*
-import com.sconance.cugschedule.ui.isNewerVersion
+import com.sconance.cugschedule.data.isNewerVersion
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -56,8 +56,8 @@ class TimetableManagementTest {
             assertEquals("demo",fallback.state.value.activeTableId)
         } finally { Dispatchers.resetMain() }
     }
-    @Test fun localBuildDoesNotTreatSameReleaseAsNewer() {
-        assertEquals(false,isNewerVersion("v0.1.0","0.1.0-beta.2"))
+    @Test fun stableReleaseReplacesBeta() {
+        assertEquals(true,isNewerVersion("v0.1.0","0.1.0-beta.2"))
         assertEquals(true,isNewerVersion("v0.1.1","0.1.0-beta.2"))
         assertEquals(false,isNewerVersion("v0.0.9","0.1.0-beta.2"))
         assertNull(isNewerVersion("nightly","0.1.0-beta.2"))

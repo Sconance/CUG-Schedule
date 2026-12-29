@@ -118,15 +118,3 @@ internal fun ImportCenter(active: Timetable?, close: () -> Unit, school: () -> U
             style = MaterialTheme.typography.bodySmall)
     }
 }
-
-internal fun isNewerVersion(tag: String, installed: String): Boolean? {
-    fun parts(s: String): List<Int>? {
-        val pieces = s.trim().removePrefix("v").substringBefore('-').split('.')
-        if (pieces.size != 3) return null
-        return pieces.map { it.toIntOrNull()?.takeIf { n -> n >= 0 } ?: return null }
-    }
-    val a = parts(tag) ?: return null
-    val b = parts(installed) ?: return null
-    for (i in 0..2) if (a[i] != b[i]) return a[i] > b[i]
-    return false
-}

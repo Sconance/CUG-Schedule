@@ -8,6 +8,20 @@ import org.junit.Test
 import java.time.LocalDate
 
 class UpdatesTest {
+    @Test fun betaChannelSelectsHighestPublishedVersion() {
+        val entries = """[
+            {"tag_name":"v0.4.0-beta.10","prerelease":true},
+            {"tag_name":"v1.0.0","draft":true},
+            {"tag_name":"v0.4.0-beta.2","prerelease":true},
+            {"tag_name":"v0.3.1"},
+            {"tag_name":"nightly","prerelease":true}
+        ]"""
+        assertEquals("v0.4.0-beta.10", newestBetaOrStable(entries)?.tag)
+        assertEquals(true, isNewerVersion("v0.4.0", "0.4.0-beta.10"))
+        assertEquals(false, isNewerVersion("v0.4.0-beta.1", "0.4.0-beta.1"))
+        assertNull(parseRelease("""{"tag_name":"v0.4.0-beta.1","prerelease":true}"""))
+    }
+
     @Test fun readSemesterAndRejectBadInput() {
         assertEquals(SemesterDefault(2, LocalDate.of(2027, 3, 1)),
             parseSemester("""{"revision":2,"startDate":"2027-03-01"}"""))

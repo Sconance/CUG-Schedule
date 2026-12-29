@@ -57,7 +57,7 @@ internal fun UpdateHost(
         } else if (state.manual) {
             state.message = when {
                 result.isFailure -> "版本检查失败，请稍后重试"
-                next == null -> "暂无新的正式版本"
+                next == null -> "暂无新版本"
                 else -> "当前已是最新版本"
             } + when {
                 state.semester != previous -> " · 开学日期已更新"
@@ -123,19 +123,19 @@ internal fun AboutPage(close: () -> Unit) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 MarkIcon(Mark.Calendar)
                 Text("CUG 课程表", style = MaterialTheme.typography.headlineSmall)
-                Text("中国地质大学（武汉）非官方课程表", style = MaterialTheme.typography.bodyMedium)
+                Text("为中国地质大学（武汉）同学设计", style = MaterialTheme.typography.bodyMedium)
                 Text("Sconance", style = MaterialTheme.typography.labelMedium)
             }
         }
         HubRow("版本 " + BuildConfig.VERSION_NAME, "点击检查应用与学期配置更新",
             state::checkNow, !state.manual, Mark.Update)
         FormSection("本版更新")
-        Text("同名课程统一配色，新增可视化调色板。启动时自动检查更新，新建课表支持在线刷新默认开学日期。")
+        Text("Beta 1 支持双校区作息、教务同步、考试管理和课表分享。可自定义课程颜色、背景与排版。")
         FormSection("学期配置")
         Text("默认开学日期  " + state.semester.start + "  ·  配置 " + state.semester.revision)
         Text("新建课表时可以修改，已有课表不受影响。", style = MaterialTheme.typography.bodySmall)
         FormSection("数据与隐私")
-        Text("课程和考试保存在本机。启动和手动检查更新时会访问 GitHub 获取公开版本和学期配置，不发送你的课表或学号。教务登录由学校网页处理。",
+        Text("课程和考试保存在本机。教务登录由学校网页处理。检查更新时从 GitHub 获取版本与学期配置。",
             style = MaterialTheme.typography.bodyMedium)
         HubRow("开源许可", "MIT License · © 2026 Sconance", { license = true })
         HubRow("项目主页", "GitHub · Sconance/CUG-Schedule", {

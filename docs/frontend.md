@@ -1,4 +1,4 @@
-# CUG-Schedule 前端开发与联调指南
+# CUG-Schedule 前端开发指南
 
 第一次开发只需打开 [ScheduleScreen.kt](../app/src/main/kotlin/com/sconance/cugschedule/ui/ScheduleScreen.kt)。页面已采用七列周视图。左右滑动切周，点击日期切换时间轴，点击色块查看教师和教室。重叠课程合并为一个入口，详情列出全部课程。「设置 → 导入与同步」集中展示教务课表、教务考试与 ICS 三个入口。
 
@@ -12,7 +12,7 @@ git switch -c feature/week-ui
 
 已有本地仓库的同学先切回 main，执行 `git pull --ff-only` 后再创建分支。用 Android Studio 打开包含 settings.gradle.kts 的根目录。Gradle JDK 选 21，SDK Manager 安装 Android SDK Platform 37 和 Build Tools 36.0.0。首次同步需要联网下载依赖。运行 app，设备最低 Android 8.0。
 
-初次进入按设备日期定位。使用默认学期设置，手动浏览第 1 周可看到两门课程。点“下一周”应出现周日的示例英语。应用当前没有正式视觉设计，排版、主题和交互由前端决定。
+初次进入按设备日期定位。点击「今日」回到本周并选中当天。
 
 ## 2. 谁维护哪些文件
 
@@ -24,7 +24,7 @@ git switch -c feature/week-ui
 | [data/DemoScheduleRepository.kt](../app/src/main/kotlin/com/sconance/cugschedule/data/DemoScheduleRepository.kt) | 业务侧读取本地课程，按周展开排课 |
 | [MainActivity.kt](../app/src/main/kotlin/com/sconance/cugschedule/MainActivity.kt) | 组装数据源、ViewModel 和页面，按生命周期收集状态 |
 
-这里的前后端通过应用内 Kotlin 接口协作。UI 不需要发 HTTP 请求，也不用直接引用 DemoScheduleRepository。业务侧后续换数据源时保留同一个页面入口。
+页面通过 Kotlin 接口读取课表，由 ScheduleViewModel 处理用户事件。
 
 ## 3. 页面怎样读写状态
 
@@ -46,7 +46,7 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit)
 
 | state.content | 显示方式 |
 | --- | --- |
-| WeekContent.Loading | 加载指示，学期可能尚未返回 |
+| WeekContent.Loading | 显示加载进度 |
 | WeekContent.NoTerms | 没有课表时提供新建入口 |
 | WeekContent.Error | 失败提示和重试按钮 |
 | WeekContent.Ready | 从 content.schedule 取数据。lessons 为空时显示本周无课，保留切周控件 |
@@ -84,11 +84,11 @@ ScheduleScreen(
 .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 ```
 
-[单元测试](../app/src/test/kotlin/com/sconance/cugschedule/ScheduleTest.kt)覆盖数据及状态逻辑。布局、深色模式和手势仍需在设备上检查。前端提交 feature/week-ui 分支并向 main 发起 PR，附关键页面截图。不要提交 local.properties、签名文件、真实课表或教务凭据。
+[单元测试](../app/src/test/kotlin/com/sconance/cugschedule/ScheduleTest.kt)覆盖数据及状态逻辑。前端提交 feature/week-ui 分支并向 main 发起 PR，附关键页面截图。不要提交 local.properties、签名文件、真实课表或教务凭据。
 
 ## 6. 课程管理
 
-[课程表单与增删改接入指南](courses.md)提供多个时间地点、单双周和自选周次的完整示例。详情可读取 Lesson，编辑须从 week.courses 取整门课。[单次调课、停课、补课与撤销](adjustments.md)共用课程编辑事件。[教务与 ICS 导入](import.md)已接入 ImportHost。云同步尚未开放。
+[课程表单与增删改接入指南](courses.md)提供多个时间地点、单双周和自选周次的完整示例。详情可读取 Lesson，编辑须从 week.courses 取整门课。[单次调课、停课、补课与撤销](adjustments.md)共用课程编辑事件。[教务与 ICS 导入](import.md)已接入 ImportHost。
 
 ## 课表显示设置
 
@@ -120,7 +120,7 @@ Meeting、LessonSlot 和 Lesson 的 campus 为空时跟随课表，非空时固�
 
 ## 手动保存前的时间冲突检查
 
-ImportHost 拦截手动课程提交，使用 courseConflicts 在副本上应用变更。ExamScreen 对单场编辑使用 examConflicts，按关联课表逐张加载考试日期所在周。两者通过 ConflictDialog 返回修改或确认保存。新前端需保留这两条检查路径，不要直接写入存储。
+ImportHost 拦截手动课程提交，使用 courseConflicts 在副本上应用变更。ExamScreen 对单场编辑使用 examConflicts，按关联课表逐张加载考试日期所在周。两者通过 ConflictDialog 返回修改或确认保存。
 
 同一天两个时间区间满足 startA < endB 且 startB < endA 才冲突。按实际校区、日期和作息换算，连堂课按整段计算，不增加跨校区通勤时间。扫描真实课次，忽略停课、调走的原课与编辑对象自身。考试还会检查本考试表及关联课表下的其他考试表。时间待定或格式无法解析的考试不参与时间比较。已存在的完全重复考试和非法时间仍由输入校验拦截。此流程不改变教务及 ICS 批量导入的预览规则。
 

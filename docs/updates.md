@@ -23,5 +23,5 @@
 ## 发布应用更新
 
 1. 提升 app/build.gradle.kts 中的 versionCode 与 versionName，使用与已安装版本兼容的签名构建 APK。
-2. 在 [GitHub Releases](https://github.com/Sconance/CUG-Schedule/releases) 创建正式发布，标签采用 v主版本.次版本.修订号，例如 v0.3.2。填写适合手机阅读的纯文字更新说明，附上 APK。
-3. 较旧客户端发现新版本时展示标签及发布说明。选择「前往更新」打开对应版本的发布页，选择「稍后再说」关闭弹窗。草稿和预发布不参与检查。
+2. 在 [GitHub Releases](https://github.com/Sconance/CUG-Schedule/releases) 填写更新说明并上传 APK。正式版标签采用 `v0.4.0` 格式。Beta 标签采用 `v0.4.0-beta.1` 格式，在 GitHub 勾选 Pre-release。
+3. Beta 客户端从最近 20 个发布中选择版本号最高的 Beta 或正式版。同一版本的正式版优先于 Beta。正式版客户端使用最新正式发布接口。用户点击「前往更新」打开对应版本的下载页。

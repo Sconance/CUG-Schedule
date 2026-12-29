@@ -1,6 +1,6 @@
 <h1 align="center">CUG 课程表</h1>
 
-<p align="center">为中国地质大学（武汉）同学设计的非官方 Android 课程表</p>
+<p align="center">为中国地质大学（武汉）同学设计的 Android 课程表</p>
 
 <p align="center">
   <img alt="Android 8.0 及以上" src="https://img.shields.io/badge/Android-8.0%2B-25865A?logo=android&logoColor=white">
@@ -10,6 +10,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/Sconance/CUG-Schedule/releases/download/v0.4.0-beta.1/CUG-Schedule-v0.4.0-beta.1.apk"><strong>下载 Beta 1</strong></a> ·
   <a href="https://github.com/Sconance/CUG-Schedule/releases">版本发布</a> ·
   <a href="#快速上手">快速上手</a> ·
   <a href="docs/import.md">导入指南</a> ·
@@ -39,7 +40,7 @@
 
 ## 快速上手
 
-需要 Android 8.0 或更高版本。前往 [GitHub Releases](https://github.com/Sconance/CUG-Schedule/releases) 查看可用安装包。若暂无 APK，可按下方步骤从源码构建。
+[下载 CUG 课程表 Beta 1](https://github.com/Sconance/CUG-Schedule/releases/tag/v0.4.0-beta.1)，在 Android 8.0 及以上设备打开 APK 安装。
 
 1. 打开 **设置 → 导入与同步 → 教务课表导入 / 同步**，在应用内登录地大信息门户。
 2. 从门户进入 **教务管理 → 学生个人课表**，选好学年和学期，以表格视图查询，点击 **导入当前课表**。
@@ -50,7 +51,7 @@
 
 ## 版本与学期更新
 
-应用启动时会检查正式版和学期配置。发现新版时可先阅读更新内容，再选择是否前往下载。进入「设置 → 关于」点击版本号可手动检查。开学日期可通过[学期配置](docs/updates.md)更新，只影响新建课表的预填值。
+应用启动时自动检查版本和学期配置。Beta 用户可收到新版 Beta 和正式版，正式版用户只收到正式版。发现新版时可先阅读更新内容，再选择是否前往下载。进入「设置 → 关于」点击版本号可手动检查。开学日期可通过[学期配置](docs/updates.md)更新，只影响新建课表的预填值。
 
 ## 数据与隐私
 
