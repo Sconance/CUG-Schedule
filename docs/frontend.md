@@ -97,3 +97,9 @@ ScheduleScreen(
 课程字号范围为 9–20 sp，节次高度为 48–140 dp。周末默认显示，非本周课程和教师默认隐藏，教室和开课时间默认显示。字段开关只影响周视图卡片，详情保留完整信息。
 
 日期栏和课程列共用 DisplayOptions.dates。非本周课程由 WeekSchedule.placeholders 临时生成，只显示不占用本周实际课程和原调停课时段的常规安排，灰色标注，不参与导入、提醒和冲突计算。
+
+## 学期、校区与考试表
+
+导入成功后点「调整学期和校区」，或从「更多 → 课表设置与切换」进入 TableSettings。通过 SelectTable 切换当前课表。TableEdit.Configure 一次保存开学日、总周数、校区、当前周校准和默认选择。第一周从开学日期所在周的周一开始。手动校准以今天所在周为基准，修改开学日将关闭校准。普通课程随教学周移动，调补课目标和考试保留实际日期。若课次超出校区或学期范围，保存失败并保留原设置。
+
+ExamBook 管理命名考试表，ExamTable.targets 是关联课表 ID 集合。ExamScreen 负责导入预览、替换、重命名、关联和删除。ImportHost 将 forWeek 结果传给 ScheduleScreen 的 examStrip，考试不占用课程节次。详见 [考试安排](import.md#考试安排)。

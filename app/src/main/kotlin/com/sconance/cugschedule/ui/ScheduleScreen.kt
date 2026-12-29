@@ -32,6 +32,7 @@ private const val days = "一二三四五六日"
 
 @Composable
 fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
+                   examStrip: @Composable (WeekSchedule) -> Unit = {},
                    imports: @Composable (() -> Unit) -> Unit = {}) {
     val context = LocalContext.current
     val prefs = remember(state.activeTableId) {
@@ -74,6 +75,7 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
                     }
                 }
             }
+            (state.content as? WeekContent.Ready)?.let { examStrip(it.schedule) }
             when (val content = state.content) {
                 WeekContent.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 WeekContent.NoTerms -> Text("尚未添加学期")

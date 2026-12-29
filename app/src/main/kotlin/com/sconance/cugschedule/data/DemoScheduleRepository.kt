@@ -120,6 +120,7 @@ class DemoScheduleRepository(
     private suspend fun changeTable(edit: TableEdit): TableResult {
         val tables = data.tables
         val sourceId = when (edit) {
+            is TableEdit.Configure -> edit.id
             is TableEdit.Create -> null
             is TableEdit.Copy -> edit.id
             is TableEdit.Rename -> edit.id
@@ -140,6 +141,26 @@ class DemoScheduleRepository(
                 return TableResult.Failed(TableIssue.DUPLICATE_NAME)
         }
         when (edit) {
+            is TableEdit.Configure -> {
+                val old = requireNotNull(source)
+                if (edit.weeks <= 0 || (edit.currentWeek != null && edit.currentWeek !in 1..edit.weeks))
+                    return TableResult.Failed(TableIssue.INVALID_WEEKS)
+                val base = old.term.copy(startDate = edit.start, weekCount = edit.weeks, calibratedMonday = null)
+                val term = edit.currentWeek?.let { base.calibrate(edit.today, it) } ?: base
+                val limit = edit.campus.scheduleOn(term.firstMonday).periods.size
+                for (course in courseStore.read(old.term)) {
+                    if (course.details.meetings.any { it.lastPeriod > limit })
+                        return TableResult.Failed(TableIssue.PERIOD_LIMIT)
+                    if (course.details.validate(term, edit.campus) != null)
+                        return TableResult.Failed(TableIssue.OUTSIDE_TERM)
+                    if (course.changes.mapNotNull { it.target }.any {
+                            term.weekOn(it.date) == null || it.lastPeriod > limit
+                        } || course.hasConflict(term)) return TableResult.Failed(TableIssue.ADJUSTMENT)
+                }
+                val updated = old.copy(term = term, campus = edit.campus)
+                publish(TimetableCatalog(tables.map { if (it.id == old.id) updated else it },
+                    if (edit.makeDefault) old.id else data.defaultId))
+            }
             is TableEdit.Create, is TableEdit.Copy -> {
                 val id = UUID.randomUUID().toString()
                 val table = if (edit is TableEdit.Create) {

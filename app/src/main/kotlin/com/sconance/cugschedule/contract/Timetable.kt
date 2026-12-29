@@ -27,13 +27,15 @@ sealed interface TableEdit {
         val name: String, val startDate: LocalDate, val weekCount: Int,
         val campus: Campus = Campus.NANWANGSHAN
     ) : TableEdit
+    data class Configure(val id: String, val start: LocalDate, val weeks: Int, val campus: Campus,
+                         val currentWeek: Int?, val today: LocalDate, val makeDefault: Boolean) : TableEdit
     data class Rename(val id: String, val name: String) : TableEdit
     data class Copy(val id: String, val name: String) : TableEdit
     data class Delete(val id: String) : TableEdit
     data class SetDefault(val id: String) : TableEdit
 }
 
-enum class TableIssue { EMPTY_NAME, DUPLICATE_NAME, INVALID_WEEKS, NOT_FOUND, STORAGE }
+enum class TableIssue { EMPTY_NAME, DUPLICATE_NAME, INVALID_WEEKS, OUTSIDE_TERM, PERIOD_LIMIT, ADJUSTMENT, NOT_FOUND, STORAGE }
 
 sealed interface TableResult {
     data object Saving : TableResult

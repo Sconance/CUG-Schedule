@@ -18,14 +18,32 @@ import com.sconance.cugschedule.importer.CalendarFile
 import com.sconance.cugschedule.presentation.ScheduleAction
 import com.sconance.cugschedule.presentation.ScheduleUiState
 import java.time.LocalDate
+import com.sconance.cugschedule.data.ExamBook
+import com.sconance.cugschedule.data.forWeek
 
 @Composable
 fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit) {
     val resolver = LocalContext.current.applicationContext.contentResolver
     var exams by rememberSaveable { mutableStateOf(false) }
     val active = state.catalog.tables.find { it.id == state.activeTableId }
+    val context = LocalContext.current.applicationContext
+    val book = remember { ExamBook(context) }
+    var revision by remember { mutableIntStateOf(0) }
+    val lists = remember(state.catalog, revision) { runCatching { book.read(state.catalog.tables) } }
+    var configure by rememberSaveable { mutableStateOf(false) }
+    fun openSettings() { send(ScheduleAction.ClearTableResult); configure = true }
+    if (configure && active != null) {
+        key(active.id) { TableSettings(state, active, send) { configure = false } }
+        return
+    }
     if (exams && active != null) {
-        key(active.id) { ExamScreen(active.id, active.name) { exams = false } }
+        if (lists.isFailure) {
+            AlertDialog(onDismissRequest = { exams = false }, title = { Text("考试表读取失败，原数据已保留") },
+                confirmButton = { TextButton({ revision++; exams = false }) { Text("返回") } })
+        } else key(active.id) {
+            ExamScreen(active, state.catalog.tables, lists.getOrThrow(),
+                { book.save(it); revision++ }, { book.remove(it); revision++ }) { exams = false }
+        }
         return
     }
     var browser by remember { mutableStateOf(false) }
@@ -60,6 +78,10 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit) {
                             Text(if (result == ImportState.Saving) "正在保存" else "正在检查课表")
                         }
                     }
+                    if (result is ImportState.Saved && active != null) {
+                        Text("${active.name} · ${active.campus.label()} · 第一周周一 ${active.term.firstMonday} · 共 ${active.term.weekCount} 周")
+                        Button({ close(); openSettings() }) { Text("调整学期和校区") }
+                    }
                     if (result != ImportState.Saving) TextButton(onClick = back) {
                         Text(if (result is ImportState.Saved) "查看课表" else "返回")
                     }
@@ -75,8 +97,14 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit) {
                 }
             }
         }
-        else -> ScheduleScreen(state, send) { dismiss ->
+        else -> ScheduleScreen(state, send, examStrip = { week ->
+            val rows = remember(lists, week) {
+                lists.getOrNull().orEmpty().forWeek(week.term.timetableId, week.monday)
+            }
+            if (rows.isNotEmpty()) ExamStrip(rows) { exams = true }
+        }) { dismiss ->
             Column {
+                DropdownMenuItem({ Text("课表设置与切换") }, { dismiss(); openSettings() }, enabled = active != null)
                 DropdownMenuItem({ Text("考试安排") }, { dismiss(); exams = true }, enabled = active != null)
                 DropdownMenuItem({ Text("教务导入") }, { dismiss(); browser = true })
                 DropdownMenuItem({ Text("导入 .ics") }, { dismiss(); file.launch(arrayOf("*/*")) })
@@ -101,7 +129,7 @@ private fun TargetScreen(state: ScheduleUiState, close: () -> Unit, preview: (Im
         item {
             TextButton(onClick = close) { Text("取消导入") }
             Text("导入到哪张课表？", style = MaterialTheme.typography.headlineSmall)
-            Text("已有课表只追加课程。请确认开学日期和校区。")
+            Text("选择已有课表会先比对课程。导入后也能调整学期和校区。")
         }
         items(tables, key = { it.id }) { table ->
             OutlinedButton(onClick = { id = table.id }, modifier = Modifier.fillMaxWidth()) {
@@ -114,8 +142,7 @@ private fun TargetScreen(state: ScheduleUiState, close: () -> Unit, preview: (Im
         }
         if (id == null) item {
             OutlinedTextField(name, { name = it }, label = { Text("课表名称") }, singleLine = true)
-            OutlinedTextField(date, { date = it }, label = { Text("开学日期 YYYY-MM-DD") }, singleLine = true,
-                isError = start == null)
+            DateButton(start ?: state.today) { date = it.toString() }
             OutlinedTextField(count, { count = it }, label = { Text("学期总周数") }, singleLine = true,
                 isError = weeks == null || weeks <= 0)
             Row {
@@ -137,7 +164,7 @@ private fun TargetScreen(state: ScheduleUiState, close: () -> Unit, preview: (Im
     }
 }
 
-private fun Campus.label() = if (this == Campus.FUTURE_CITY) "未来城" else "南望山"
+internal fun Campus.label() = if (this == Campus.FUTURE_CITY) "未来城" else "南望山"
 
 private fun ImportedLesson.label() =
     "${slot.date} 第 ${slot.firstPeriod}–${slot.lastPeriod} 节 · " +

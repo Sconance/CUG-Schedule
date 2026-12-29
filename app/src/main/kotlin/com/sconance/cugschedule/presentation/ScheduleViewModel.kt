@@ -206,7 +206,7 @@ class ScheduleViewModel(
                 else -> catalog.defaultId
             }
             val next = old.copy(catalog = catalog, terms = catalog.tables.map { it.term }, tableResult = result)
-            if (selected == old.activeTableId && selected != null) {
+            if (selected == old.activeTableId && selected != null && edit !is TableEdit.Configure) {
                 current.value = next
             } else {
                 val term = catalog.tables.find { it.id == selected }?.term
