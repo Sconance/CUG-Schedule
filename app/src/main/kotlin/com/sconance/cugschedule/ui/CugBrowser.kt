@@ -104,23 +104,40 @@ internal fun CugBrowser(onClose: () -> Unit, onExtract: (CugSource) -> Unit) {
                             }
                         }
                         webViewClient = object : WebViewClient() {
+                            private var upgrades = 0
+
                             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                                 if (!request.isForMainFrame || schoolHost(request.url.toString()) != null) return false
-                                error = "仅支持学校 HTTPS 页面，请从信息门户进入"
+                                val target = request.url.toString()
+                                if (target == "about:blank") return false
+                                val secure = upgradeSchoolLink(target)
+                                if (request.hasGesture()) upgrades = 0
+                                when {
+                                    secure == null -> error = when (request.url.scheme) {
+                                        "http", "https" -> "已拦截非学校域名或非常规端口的链接"
+                                        else -> "门户请求打开其他应用，暂不支持此跳转"
+                                    }
+                                    request.method != "GET" -> error = "无法安全转发 HTTP 表单"
+                                    ++upgrades > 5 -> error = "门户反复跳回 HTTP，已停止跳转"
+                                    else -> view.loadUrl(secure)
+                                }
                                 return true
                             }
                             override fun onPageStarted(view: WebView, url: String, icon: android.graphics.Bitmap?) {
                                 error = null
                                 host = schoolHost(url).orEmpty()
-                                if (host.isEmpty()) view.stopLoading()
+                                if (host.isEmpty() && url != "about:blank") view.stopLoading()
                             }
                             override fun onPageFinished(view: WebView, url: String) {
                                 if (web !== view || error != null || view.url != url) return
                                 host = schoolHost(url).orEmpty()
-                                if (host.isNotEmpty()) view.fitPage(layout)
+                                if (host.isNotEmpty()) {
+                                    upgrades = 0
+                                    view.fitPage(layout)
+                                }
                             }
                             override fun onReceivedError(view: WebView, request: WebResourceRequest, e: WebResourceError) {
-                                if (request.isForMainFrame) error = "连接失败，请检查网络或从更多菜单返回信息门户"
+                                if (request.isForMainFrame) error = "连接失败（${e.errorCode}），请检查网络或返回信息门户"
                             }
                         }
                         loadUrl(CUG_PORTAL)

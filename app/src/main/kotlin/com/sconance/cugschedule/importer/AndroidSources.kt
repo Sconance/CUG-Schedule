@@ -13,6 +13,15 @@ internal fun schoolHost(raw: String?): String? {
     return host.takeIf { it == "cug.edu.cn" || it.endsWith(".cug.edu.cn") }
 }
 
+// Keep the original encoded path and SSO parameters. Never issue a cleartext request.
+internal fun upgradeSchoolLink(raw: String): String? {
+    val uri = runCatching { URI(raw) }.getOrNull() ?: return null
+    if (!uri.scheme.equals("http", true) || uri.userInfo != null || uri.port !in listOf(-1, 80)) return null
+    val host = uri.host ?: return null
+    val suffix = raw.substring(7 + (uri.rawAuthority ?: return null).length)
+    return "https://$host$suffix".takeIf { schoolHost(it) != null }
+}
+
 class CalendarFile(private val resolver: ContentResolver, private val uri: Uri) : ScheduleSource {
     override fun parse(table: Timetable): ParsedSchedule {
         if (uri.scheme != ContentResolver.SCHEME_CONTENT) throw ImportError("请用系统文件选择器打开日历")

@@ -12,6 +12,16 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class ImportTest {
+    @Test fun upgradePortalLinksWithoutChangingEncodedParameters() {
+        val suffix = "/jwglxt/?service=http%3A%2F%2Fa&x=1+2#tab"
+        assertEquals("https://jwgl.cug.edu.cn$suffix", upgradeSchoolLink("http://jwgl.cug.edu.cn:80$suffix"))
+        assertEquals("https://i.cug.edu.cn/", upgradeSchoolLink("http://i.cug.edu.cn/"))
+        for (link in listOf("http://jwgl.cug.edu.cn.example.org", "http://x@i.cug.edu.cn",
+            "http://i.cug.edu.cn:8080", "javascript:void(0)", "https://i.cug.edu.cn/")) {
+            assertNull(upgradeSchoolLink(link))
+        }
+    }
+
     @get:Rule val folder = TemporaryFolder()
     private val repo by lazy { DemoScheduleRepository(courseStore = LocalCourseStore(folder.root, true)) }
     private val start = LocalDate.of(2026, 9, 7)
