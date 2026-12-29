@@ -21,7 +21,12 @@ import androidx.compose.ui.unit.sp
 import com.sconance.cugschedule.contract.*
 import com.sconance.cugschedule.presentation.*
 import java.time.LocalDate
-import java.time.LocalTime
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlinx.coroutines.delay
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
@@ -82,9 +87,7 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
     var previous by remember(state.activeTableId, state.term) { mutableStateOf<WeekSchedule?>(null) }
     SideEffect { if (ready != null) previous = ready }
     val snapshot = ready ?: previous
-    val visibleWeek = snapshot?.let { remember(it.term, it.campus, it.courses, state.week, it.week) {
-        it.forPage(state.week)
-    } }
+    val visibleMonday = snapshot?.term?.firstMonday?.plusWeeks(state.week - 1L)
     LaunchedEffect(state.courseResult) {
         val saved = state.courseResult as? CourseResult.Saved
         if (saved != null) {
@@ -109,7 +112,6 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
     val scheme = MaterialTheme.colorScheme
     val tint = options.background?.let { Color(it) }
     val base = tint?.let { lerp(it, scheme.background, .50f) } ?: scheme.background
-    val linked = visibleWeek?.let(exams).orEmpty()
     var weekPicker by remember { mutableStateOf(false) }
     if (weekPicker && count > 0) FormPageDialog(onDismissRequest = { weekPicker = false },
         title = { Text("选择教学周") },
@@ -138,7 +140,7 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
                     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             val currentWeek = state.currentWeek == state.week
-                            val rangeText = visibleWeek?.let { "${it.monday.monthValue}/${it.monday.dayOfMonth}–${it.monday.plusDays(6).monthValue}/${it.monday.plusDays(6).dayOfMonth}" }
+                            val rangeText = visibleMonday?.let { "${it.monthValue}/${it.dayOfMonth}–${it.plusDays(6).monthValue}/${it.plusDays(6).dayOfMonth}" }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(if (currentWeek) "${state.today.monthValue}/${state.today.dayOfMonth} 周${days[state.today.dayOfWeek.value-1]}"
                                     else rangeText ?: "课程表",
@@ -190,7 +192,6 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
                             }
                         }
                     }
-                    if (visibleWeek != null && options.showAgenda && state.today in visibleWeek.days) AgendaPanel(visibleWeek, state.today, linked.size)
                 }
             }
             HorizontalDivider(color = scheme.outlineVariant.copy(alpha = .6f))
@@ -198,15 +199,17 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
                 state.content == WeekContent.Error -> Button({ onAction(ScheduleAction.Retry) }) { Text("加载失败，重试") }
                 state.content == WeekContent.NoTerms -> EmptySchedule(quickImport, quickTables)
                 snapshot == null || count <= 0 -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                snapshot.courses.isEmpty() && snapshot.lessons.isEmpty() && linked.isEmpty() && !hasLinkedExams ->
+                snapshot.courses.isEmpty() && snapshot.lessons.isEmpty() && !hasLinkedExams && exams(snapshot).isEmpty() ->
                     EmptySchedule(quickImport, quickTables) { open(Editor.Form(null)) }
                 else -> key(state.activeTableId, state.term?.id) {
                     WeekPager(count, state.week - 1, { onAction(ScheduleAction.SelectWeek(it + 1)) },
                         Modifier.fillMaxSize()) { page ->
-                        val week = remember(snapshot.term, snapshot.campus, snapshot.courses, snapshot.week, page) {
+                        val week = remember(snapshot.term, snapshot.campus, snapshot.courses, page) {
                             snapshot.forPage(page + 1)
                         }
-                        val pageExams = if (options.showExams) exams(week) else emptyList()
+                        val pageExams = remember(week, exams, options.showExams) {
+                            if (options.showExams) exams(week) else emptyList()
+                        }
                         WeekGrid(week, state.today, options, pageExams, manageExams, inspectExam) { editor ->
                             // A neighbouring preview is not an edit target until the week is settled.
                             if (state.week == week.week && ready != null) open(editor)
@@ -219,26 +222,36 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
 }
 
 @Composable
-private fun AgendaPanel(week: WeekSchedule, today: LocalDate, examCount: Int) {
-    val now by produceState(LocalTime.now()) {
-        while (true) { value = LocalTime.now(); delay(30_000) }
+private fun DateLabel(date: LocalDate, campus: Campus, ink: Color) {
+    val day = if (date.dayOfMonth == 1) date.monthValue.toString() + "/1" else date.dayOfMonth.toString()
+    val change = remember(campus, date) { campus.changeOn(date) }
+    @Composable fun label(text: String) {
+        Text(text, color = ink, fontWeight = FontWeight.Bold, fontSize = 12.sp,
+            lineHeight = 14.sp, maxLines = 1, softWrap = false)
     }
-    val agenda = remember(week, today, now) { week.todayAgenda(today, now) }
-    val course = agenda.running.firstOrNull() ?: agenda.next
-    val scheme = MaterialTheme.colorScheme
-    val detail = when {
-        agenda.running.size > 1 -> "${agenda.running.size} 门课程时间重叠"
-        course != null -> (if (agenda.running.isNotEmpty()) "当前 " else "下一节 ") +
-            course.lesson.name + " · ${course.time.start}–${course.time.end}" +
-            (course.lesson.room?.let { " · $it" } ?: "")
-        agenda.count == 0 -> "今日无课"
-        else -> "今日课程已结束"
+    if (change == null) {
+        label(day)
+        return
     }
-    Text("$detail" + if (examCount > 0) " · 本周 $examCount 场考试" else "",
-        Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp),
-        color = scheme.onSurfaceVariant, fontSize = 11.sp, lineHeight = 14.sp,
-        maxLines = 1, overflow = TextOverflow.Ellipsis)
-
+    val season = if (change == BellSchedule.SUMMER) "夏" else "冬"
+    var showSeason by remember(date) { mutableStateOf(false) }
+    LaunchedEffect(date) {
+        while (true) {
+            delay(if (showSeason) 1600L else 3000L)
+            showSeason = !showSeason
+        }
+    }
+    AnimatedContent(
+        targetState = showSeason,
+        modifier = Modifier.fillMaxWidth().clearAndSetSemantics {
+            contentDescription = day + "，启用" + season + "季作息"
+        },
+        transitionSpec = {
+            slideInVertically(tween(320)) { it } togetherWith slideOutVertically(tween(320)) { -it }
+        },
+        contentAlignment = Alignment.Center,
+        label = "schedule-change"
+    ) { seasonVisible -> label(if (seasonVisible) season else day) }
 }
 
 @Composable
@@ -288,17 +301,11 @@ private fun WeekGrid(week: WeekSchedule, today: LocalDate, options: DisplayOptio
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     val ink = if (active) scheme.onPrimary else if (date == today) scheme.primary else scheme.onSurfaceVariant
                     Text(days[date.dayOfWeek.value - 1].toString(), color = ink, fontSize = 11.sp, lineHeight = 13.sp)
-                    Text(if (date.dayOfMonth == 1) "${date.monthValue}/1" else date.dayOfMonth.toString(),
-                        color = ink, fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 14.sp)
+                    DateLabel(date, week.campus, ink)
                 }
             }
         }
         if (grid.fallback.isNotEmpty()) ExamStrip(grid.fallback, manage)
-        if (week.extended || visible.any { it.campus != null && it.campus != week.campus })
-            Text("左侧为${week.campus.label()}作息，跨校区课程以卡片时间为准" + if (week.extended) "，11–12 节为未来城" else "",
-                Modifier.padding(horizontal = 6.dp), fontSize = 12.sp)
-        if (week.isMixed) Text("本周作息切换 · 左侧为周${days[axis.dayOfWeek.value - 1]}时间，点日期切换",
-            Modifier.padding(6.dp), fontSize = 12.sp)
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
             val columnWidth = (maxWidth - side) / dates.size.toFloat()

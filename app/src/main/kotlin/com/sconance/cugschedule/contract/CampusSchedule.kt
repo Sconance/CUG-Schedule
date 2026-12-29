@@ -22,6 +22,9 @@ fun Campus.scheduleOn(date: LocalDate = LocalDate.now()): BellSchedule = when {
     else -> BellSchedule.WINTER
 }
 
+internal fun Campus.changeOn(date: LocalDate): BellSchedule? =
+    scheduleOn(date).takeIf { it != scheduleOn(date.minusDays(1)) }
+
 data class ClassTime(val start: LocalTime, val end: LocalTime)
 
 interface CampusSettings {

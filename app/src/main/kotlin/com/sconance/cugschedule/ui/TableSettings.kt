@@ -98,7 +98,7 @@ internal fun TableSettings(state: ScheduleUiState, table: Timetable,
                 Campus.entries.forEach { c -> FilterChip(campus == c, { campus = c }, { Text(c.label()) }) }
             }
             val periods = campus.scheduleOn(state.today).periods
-            Text(if (campus == Campus.FUTURE_CITY) "全年固定作息" else "5–9 月夏季作息，其余月份冬季作息")
+            Text(if (campus == Campus.FUTURE_CITY) "全年固定作息" else "每年自 5 月 1 日、10 月 1 日起调整作息时间")
             Text("今日作息 · 共 ${periods.size} 节")
             var expand by remember { mutableStateOf(false) }
             TextButton({ expand = !expand }) { Text(if (expand) "收起节次时间" else "查看完整节次时间") }

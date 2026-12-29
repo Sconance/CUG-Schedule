@@ -19,7 +19,6 @@ internal data class DisplayOptions(
     val cardRadius: Int = 10,
     val softCards: Boolean = true,
     val showAxisTime: Boolean = true,
-    val showAgenda: Boolean = true,
     val fitScreen: Boolean = true
 ) {
     fun save(prefs: SharedPreferences) {
@@ -29,7 +28,7 @@ internal data class DisplayOptions(
             .putString("photo", photo).putBoolean("showExams", showExams)
             .putInt("photoOpacity", photoOpacity).putInt("cardRadius", cardRadius)
             .putBoolean("softCards", softCards).putBoolean("showAxisTime", showAxisTime)
-            .putBoolean("showAgenda", showAgenda).putBoolean("fitScreen", fitScreen)
+            .putBoolean("fitScreen", fitScreen)
         background?.let { edit.putInt("background", it) }
         colors.forEach { (id, color) -> edit.putInt("course:$id", color) }
         edit.apply()
@@ -44,7 +43,7 @@ internal fun SharedPreferences.options() = DisplayOptions(
     all.filterKeys { it.startsWith("course:") }.map { it.key.removePrefix("course:") to it.value as Int }.toMap(),
     getBoolean("showExams", true), getInt("photoOpacity", 38).coerceIn(10, 80),
     getInt("cardRadius", 10).coerceIn(2, 18), getBoolean("softCards", true),
-    getBoolean("showAxisTime", true), getBoolean("showAgenda", true), getBoolean("fitScreen", true)
+    getBoolean("showAxisTime", true), getBoolean("fitScreen", true)
 )
 
 internal fun DisplayOptions.label(lesson: Lesson) = listOfNotNull(

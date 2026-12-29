@@ -129,7 +129,6 @@ internal fun DisplaySettings(initial: DisplayOptions, courses: List<Course>,
                     Slider(draft.cardRadius.toFloat(), { draft = draft.copy(cardRadius = it.roundToInt()) },
                         valueRange = 2f..18f, steps = 7)
                     Toggle("柔和课程色", draft.softCards) { draft = draft.copy(softCards = it) }
-                    Toggle("显示今日概览", draft.showAgenda) { draft = draft.copy(showAgenda = it) }
                     Toggle("显示非本周课程", draft.inactive) { draft = draft.copy(inactive = it) }
                     Toggle("显示左侧时间", draft.showAxisTime) { draft = draft.copy(showAxisTime = it) }
                 }

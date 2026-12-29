@@ -146,6 +146,6 @@ exportEvents 使用实际课次，包含调课与补课，排除停课、未上�
 ## 交互与状态
 
 - SettingsHub 管理设置入口，ImportCenter 分发导入操作。点击「检查更新」时查询 GitHub Releases。
-- WeekSchedule.todayAgenda 按各时段校区的实际时间排序。开始时刻计入正在上课，结束时刻移出。今日概览可在显示设置中关闭。
+- WeekPager 共用课表和考试表的翻页动效。日期栏通过 Campus.changeOn 判断当天是否切换作息。
 - TableEdit.Configure 在开学日不变时可通过 preserveCalibration 保留手动校准。用户选择恢复按开学日计算时清除校准。
 - 课程编辑页按上课时段组织表单。离开有改动的表单时，可选择继续编辑或放弃修改。

@@ -60,4 +60,14 @@ class CampusTest {
         assertEquals(week.lessons, changed.lessons)
         assertEquals(LocalTime.of(21,50), changed.periods.last().end)
     }
+
+    @Test fun onlyFirstDayOfNewScheduleGetsMarker() {
+        val first = LocalDate.of(2026, 1, 1)
+        val days = (0L..364L).map(first::plusDays)
+        assertEquals(listOf(LocalDate.of(2026, 5, 1), LocalDate.of(2026, 10, 1)),
+            days.filter { mountain.changeOn(it) != null })
+        assertEquals(listOf(BellSchedule.SUMMER, BellSchedule.WINTER), days.mapNotNull(mountain::changeOn))
+        assertTrue(days.none { city.changeOn(it) != null })
+        assertEquals(BellSchedule.SUMMER, mountain.changeOn(LocalDate.of(2028, 5, 1)))
+    }
 }

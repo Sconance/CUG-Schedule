@@ -16,13 +16,13 @@ Campus 和 BellSchedule 位于 contract 包。选择器只列两个校区，季�
 
 ## 周视图
 
-固定节次行高，左侧只保留一列时间。跨季周在日期栏下加分段标签，例如「周一至周三 夏令」「周四至周日 冬令」。节次号在切换日期时不移动。左侧标明对应日期，点击日期只改变时间轴，课程卡片上的时间始终来自上课当天。
+固定节次行高，左侧只保留一列时间。南望山作息调整当天，日期与「夏」或「冬」在同一格上下轮换。点击日期只改变时间轴，课程卡片上的时间始终来自上课当天。
 
 ```kotlin
 // week 为 WeekContent.Ready.schedule。selectedDate 初始为 null，换周时清空。
 val axis = week.axisDate(selectedDate ?: state.today)
 val slots = week.periodsOn(axis)
-val showSeasonLabels = week.isMixed
+val change = week.campus.changeOn(axis)
 val dailySchedules = week.days
 // 每张课程卡片按自己的日期计算
 val time = week.timeOf(lesson)
@@ -34,4 +34,4 @@ val time = week.timeOf(lesson)
 
 ## 预设依据
 
-依据[学校夏季通知](https://sft.cug.edu.cn/info/1051/10819.htm)、[国庆作息通知](https://zyxy.cug.edu.cn/info/1059/8063.htm)和[未来城冬季节次](https://bksy.cug.edu.cn/info/1510/2162.htm)，将历年日期作为每年重复的预设。5 月 1 日至 9 月 30 日含首尾为南望山夏季，其余为冬季。未来城全年使用同一套时间。每节 45 分钟。学校若调整日期或节次，需更新 CampusSchedule.kt，当前不在线抓取通知。
+依据[学校夏季通知](https://sft.cug.edu.cn/info/1051/10819.htm)、[国庆作息通知](https://zyxy.cug.edu.cn/info/1059/8063.htm)和[未来城冬季节次](https://bksy.cug.edu.cn/info/1510/2162.htm)，将历年日期作为每年重复的预设。南望山校区自 [5 月 1 日](https://lsgxy.cug.edu.cn/info/1028/4936.htm)和 [10 月 1 日](https://au.cug.edu.cn/info/1096/15864.htm)起调整作息时间。未来城全年使用同一套时间。每节 45 分钟。学校若调整日期或节次，需更新 CampusSchedule.kt，当前不在线抓取通知。

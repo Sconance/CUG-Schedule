@@ -2,6 +2,8 @@ package com.sconance.cugschedule.ui
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.pager.PagerDefaults
+import kotlin.math.abs
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Box
@@ -26,7 +28,7 @@ internal fun WeekPager(
     val latestChange by rememberUpdatedState(change)
     LaunchedEffect(index, count) {
         if (pager.settledPage != index || pager.currentPage != index) {
-            pager.animateScrollToPage(index)
+            pager.animateScrollToPage(index, animationSpec = tween(280))
         }
     }
     LaunchedEffect(pager) {
@@ -35,8 +37,15 @@ internal fun WeekPager(
         }
     }
     HorizontalPager(state = pager, modifier = modifier, beyondViewportPageCount = 1,
+        flingBehavior = PagerDefaults.flingBehavior(pager, snapAnimationSpec = tween(220)),
         key = { it }) { i ->
-        Box(Modifier.fillMaxSize()) { page(i) }
+        // Read the drag offset in the layer, so the grid is not recomposed on every frame.
+        Box(Modifier.fillMaxSize().graphicsLayer {
+            val distance = abs(pager.getOffsetDistanceInPages(i)).coerceAtMost(1f)
+            alpha = 1f - .16f * distance
+            scaleX = 1f - .018f * distance
+            scaleY = scaleX
+        }) { page(i) }
     }
 }
 
@@ -44,11 +53,11 @@ internal fun WeekPager(
 @Composable
 internal fun PageMotion(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     var visible by remember { mutableStateOf(false) }
-    val progress by animateFloatAsState(if (visible) 1f else 0f, tween(180), label = "page-enter")
-    val distance = with(LocalDensity.current) { 12.dp.toPx() }
+    val progress by animateFloatAsState(if (visible) 1f else 0f, tween(210, easing = androidx.compose.animation.core.LinearOutSlowInEasing), label = "page-enter")
+    val distance = with(LocalDensity.current) { 8.dp.toPx() }
     LaunchedEffect(Unit) { visible = true }
     Box(modifier.graphicsLayer {
-        alpha = .72f + .28f * progress
-        translationX = distance * (1f - progress)
+        alpha = .84f + .16f * progress
+        translationY = distance * (1f - progress)
     }) { content() }
 }
