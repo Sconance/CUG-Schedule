@@ -23,7 +23,7 @@ import com.sconance.cugschedule.presentation.ScheduleAction
 import com.sconance.cugschedule.presentation.ScheduleUiState
 import java.time.LocalDate
 import com.sconance.cugschedule.data.ExamBook
-import com.sconance.cugschedule.data.forWeek
+import com.sconance.cugschedule.data.indexByMonday
 import com.sconance.cugschedule.data.courseConflicts
 import com.sconance.cugschedule.presentation.WeekContent
 
@@ -98,9 +98,11 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
             BackHandler { back() }
             when (result) {
                 is ImportState.Preview -> PreviewScreen(result.plan, back, send) { close(); hub = false; hubFromSettings = false }
-                else -> Column(Modifier.safeDrawingPadding().padding(24.dp)) {
+                else -> Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     when (result) {
                         is ImportState.Saved -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            MarkIcon(Mark.Import)
                             Text("同步完成", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
                             Text("新增 ${result.lessons} 次课 · 更新 ${result.choice.updates.size} 门 · 删除 ${result.choice.removals.size} 门 · 关联 ${result.choice.links.size} 门")
                         }
@@ -153,12 +155,15 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
                     send(if (confirmed) ScheduleAction.EditCourse(CourseEdit.Confirmed(action.edit)) else action)
                 }
             }
+            val byMonday = remember(lists, active?.id) {
+                lists.getOrNull().orEmpty().indexByMonday(active?.id)
+            }
             MainPage(false, { exams = true }) {
                 ScheduleScreen(state, ::dispatch, exams = { week ->
-                    lists.getOrNull().orEmpty().forWeek(week.term.timetableId, week.monday)
+                    byMonday[week.monday].orEmpty()
                 }, manageExams = { exams = true },
                     inspectExam = { initialExam = it; exams = true },
-                    hasLinkedExams = lists.getOrNull().orEmpty().any { active?.id in it.targets && it.rows.isNotEmpty() },
+                    hasLinkedExams = byMonday.isNotEmpty(),
                     quickImport = { hubFromSettings = false; hub = true },
                     quickTables = { openTables() },
                     quickSettings = { settings = true }) { dismiss ->
@@ -181,12 +186,12 @@ private fun TargetScreen(state: ScheduleUiState, close: () -> Unit, school: Bool
     var name by rememberSaveable { mutableStateOf("") }
     var date by rememberSaveable { mutableStateOf((state.term?.startDate ?: state.today).toString()) }
     var count by rememberSaveable { mutableStateOf((state.term?.weekCount ?: 20).toString()) }
-    var campus by rememberSaveable { mutableStateOf(tables.find { it.id == id }?.campus ?: Campus.NANWANGSHAN) }
+    val preferred = defaultCampus()
+    var campus by rememberSaveable { mutableStateOf(preferred) }
     val start = runCatching { LocalDate.parse(date) }.getOrNull()
     val weeks = count.toIntOrNull()
-    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(16.dp)) {
-        TextButton(onClick = close) { Text("‹ 取消导入") }
-        Text("导入到哪张课表？", style = MaterialTheme.typography.headlineSmall)
+    Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().imePadding().padding(16.dp)) {
+        PageTitle("选择目标课表", close)
         Text("选择已有课表会先比对课程，也可新建课表。",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp),
@@ -213,11 +218,7 @@ private fun TargetScreen(state: ScheduleUiState, close: () -> Unit, school: Bool
                     DateButton(start ?: state.today) { date = it.toString() }
                     OutlinedTextField(count, { count = it.filter(Char::isDigit).take(3) }, Modifier.fillMaxWidth(),
                         label = { Text("学期总周数") }, singleLine = true, isError = weeks == null || weeks <= 0)
-                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Campus.entries.forEach { option ->
-                            FilterChip(campus == option, { campus = option }, label = { Text(option.label()) })
-                        }
-                    }
+                    CampusPair(campus, preferred) { campus = it }
                 }
             }
         }
@@ -249,8 +250,8 @@ private fun PreviewScreen(plan: ImportPreview, back: () -> Unit, send: (Schedule
         flagged.size + plan.conflicting.distinctBy { it.name to it.teacher }.size
     }
     val count = remember(plan, include) { plan.selected(include).size }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
-        TextButton(onClick = back) { Text("返回选择课表") }
+    Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().padding(16.dp)) {
+        PageTitle("核对导入内容", back)
         Text(plan.table.name + " · " + plan.table.campus.label(), style = MaterialTheme.typography.titleLarge)
         Text("待新增 $additions 门 · 可更新 ${plan.revisions.size} 门 · 可删除 ${plan.missing.size} 门")
         Text("冲突 $conflicts 门 · 重复跳过 ${plan.duplicates.size} 次")

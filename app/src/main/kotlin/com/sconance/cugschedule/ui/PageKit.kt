@@ -1,0 +1,107 @@
+package com.sconance.cugschedule.ui
+
+import android.content.SharedPreferences
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.sconance.cugschedule.contract.Campus
+
+internal fun SharedPreferences.preferredCampus() =
+    Campus.entries.firstOrNull { it.name == getString("defaultCampus", null) } ?: Campus.NANWANGSHAN
+
+@Composable
+internal fun defaultCampus(): Campus =
+    LocalContext.current.getSharedPreferences("general", 0).preferredCampus()
+
+@Composable
+internal fun CampusPair(selected: Campus, default: Campus, select: (Campus) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().selectableGroup().background(scheme.surfaceVariant.copy(alpha = .65f),
+        RoundedCornerShape(18.dp)).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Campus.entries.forEach { campus ->
+            val active = campus == selected
+            Box(Modifier.weight(1f).clip(RoundedCornerShape(15.dp))
+                .background(if (active) scheme.primary else Color.Transparent)
+                .selectable(active, role = Role.RadioButton) { select(campus) }
+                .heightIn(min = 48.dp).padding(4.dp), contentAlignment = Alignment.Center) {
+                Text(campus.label() + if (campus == default) "（全局默认）" else "",
+                    style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
+                    color = if (active) scheme.onPrimary else scheme.onSurface)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BackDisc(back: () -> Unit, enabled: Boolean = true, label: String = "返回") {
+    val scheme = MaterialTheme.colorScheme
+    Box(Modifier.size(48.dp).clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClick = back)
+        .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(38.dp).background(scheme.surface, CircleShape)) {
+            val ink = scheme.onSurface.copy(alpha = if (enabled) 1f else .38f)
+            val u = size.width / 38
+            for (y in listOf(12, 26)) drawLine(ink, Offset(21*u, y*u), Offset(14*u, 19*u), 2.1f*u, StrokeCap.Round)
+        }
+    }
+}
+
+@Composable
+internal fun PageTitle(title: String, back: () -> Unit, enabled: Boolean = true,
+                       action: @Composable () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        BackDisc(back, enabled)
+        Text(title, Modifier.weight(1f).padding(horizontal = 8.dp), style = MaterialTheme.typography.headlineSmall)
+        action()
+    }
+}
+
+internal enum class Mark(val tint: Long) {
+    Calendar(0xFF376DE0), Palette(0xFF7756D3), Import(0xFF008A76),
+    Share(0xFF267AAE), Info(0xFF526187), Update(0xFFC36A24), Exam(0xFFD45177), File(0xFF087E96)
+}
+
+@Composable
+internal fun MarkIcon(mark: Mark) {
+    val tint = Color(mark.tint)
+    Canvas(Modifier.size(40.dp).background(tint, RoundedCornerShape(13.dp)).padding(8.dp)) {
+        val u = size.width / 24f
+        fun point(x: Int, y: Int) = Offset(x*u, y*u)
+        fun line(a: Int,b: Int,c: Int,d: Int) =
+            drawLine(Color.White, point(a,b), point(c,d), 1.8f*u, StrokeCap.Round)
+        fun dot(x: Int,y: Int) = drawCircle(Color.White, 2.7f*u, point(x,y))
+        val outline = androidx.compose.ui.graphics.drawscope.Stroke(1.7f*u)
+        when (mark) {
+            Mark.Calendar, Mark.File, Mark.Exam -> {
+                drawRoundRect(Color.White, point(3,4), androidx.compose.ui.geometry.Size(18*u,17*u),
+                    androidx.compose.ui.geometry.CornerRadius(3*u), style = outline)
+                when (mark) {
+                    Mark.Calendar -> { line(3,9,21,9); line(8,2,8,6); line(16,2,16,6); line(8,14,11,14) }
+                    Mark.File -> { line(7,10,17,10); line(7,15,14,15) }
+                    else -> { line(7,12,11,16); line(11,16,17,9) }
+                }
+            }
+            Mark.Palette -> { drawCircle(Color.White, 9*u, style = outline); dot(9,9); dot(16,11); dot(10,16) }
+            Mark.Share -> { dot(5,12); dot(18,5); dot(18,19); line(5,12,18,5); line(5,12,18,19) }
+            Mark.Info -> { drawCircle(Color.White, 9*u, style = outline); line(12,8,12,8); line(12,12,12,16) }
+            Mark.Import, Mark.Update -> {
+                val up = mark == Mark.Update
+                val y = if (up) 4 else 16
+                line(12,4,12,16); line(7,10,12,y); line(17,10,12,y); line(4,20,20,20)
+            }
+        }
+    }
+}

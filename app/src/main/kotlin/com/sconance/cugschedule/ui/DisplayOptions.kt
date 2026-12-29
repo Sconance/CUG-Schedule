@@ -46,8 +46,8 @@ internal fun SharedPreferences.options() = DisplayOptions(
     getBoolean("showAxisTime", true), getBoolean("fitScreen", true)
 )
 
-internal fun DisplayOptions.label(lesson: Lesson) = listOfNotNull(
-    lesson.name, lesson.room?.takeIf { room }?.let { "@$it" }, lesson.teacher?.takeIf { teacher }
+internal fun DisplayOptions.label(lesson: Lesson, name: String = lesson.name) = listOfNotNull(
+    name, lesson.room?.takeIf { room }?.let { "@$it" }, lesson.teacher?.takeIf { teacher }
 ).joinToString("\n")
 
 // These placeholders are for rendering only. They never enter the schedule or conflict checks.

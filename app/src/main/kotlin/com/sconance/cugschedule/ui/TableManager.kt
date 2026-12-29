@@ -52,14 +52,11 @@ internal fun TableManager(state: ScheduleUiState, send: (ScheduleAction) -> Unit
             pendingSave = true
             send(ScheduleAction.EditTable(it))
         }
-    } else Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+    } else Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton({ close(false) }, enabled = !busy) { Text("‹ 返回") }
-            Spacer(Modifier.weight(1f))
+        PageTitle("课表管理", { close(false) }, !busy) {
             FilledTonalButton({ choose(Operation.CREATE) }, enabled = !busy) { Text("＋ 新建") }
         }
-        Text("课表管理", style = MaterialTheme.typography.headlineMedium)
         Text("点击课表查看或修改完整设置。", color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (state.catalog.tables.isEmpty()) Text("暂无课表，请新建或从教务导入。")
         state.catalog.tables.forEach { table ->
@@ -87,7 +84,8 @@ internal fun TableManager(state: ScheduleUiState, send: (ScheduleAction) -> Unit
         var name by remember(action, old?.id) { mutableStateOf(if (action == Operation.COPY) "${old?.name} 副本" else "") }
         var date by remember(action) { mutableStateOf(state.term?.startDate ?: state.today.minusDays(state.today.dayOfWeek.value - 1L)) }
         var weeks by remember(action) { mutableStateOf((state.term?.weekCount ?: 20).toString()) }
-        var campus by remember(action) { mutableStateOf(state.catalog.tables.find { it.id == state.activeTableId }?.campus ?: Campus.NANWANGSHAN) }
+        val preferred = defaultCampus()
+        var campus by remember(action) { mutableStateOf(preferred) }
         FormPageDialog(onDismissRequest = { choose(null) }, title = { Text(action.label) }, fullPage = action == Operation.CREATE, text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (action == Operation.DELETE) Text("确认删除「${old?.name}」及全部课程和调课记录？此操作无法撤销。独立考试表仍会保留。")
@@ -96,7 +94,7 @@ internal fun TableManager(state: ScheduleUiState, send: (ScheduleAction) -> Unit
                 if (action == Operation.CREATE) {
                     DateButton(date) { date = it }
                     OutlinedTextField(weeks, { weeks = it.filter(Char::isDigit).take(3) }, Modifier.fillMaxWidth(), label = { Text("总周数") }, singleLine = true)
-                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Campus.entries.forEach { c -> FilterChip(campus == c, { campus = c }, { Text(c.label()) }) } }
+                    CampusPair(campus, preferred) { campus = it }
                 }
                 (state.tableResult as? TableResult.Failed)?.let {
                     Text(if (it.issue == TableIssue.DUPLICATE_NAME) "已有同名课表" else "操作失败，请检查后重试",

@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -36,12 +37,27 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 
 internal fun DisplayOptions.color(id: String, name: String) =
     colors[id]?.let { Color(it) } ?: palette[Math.floorMod(name.hashCode(), palette.size)]
 
-internal val palette = listOf(0xFFAD476C, 0xFF367DA6, 0xFF487C70, 0xFF8062AB,
-    0xFFB06332, 0xFF526BB0, 0xFF9C5150, 0xFF297D89).map { Color(it) }
+internal val palette = listOf(0xFF2966DE, 0xFFE99316, 0xFF008975, 0xFFCE4277,
+    0xFF8051DC, 0xFF72A12B, 0xFF009EC8, 0xFFE56035,
+    0xFF4E51BA, 0xFFB54CAF, 0xFF9B702D, 0xFF148E49).map { Color(it) }
+
+// Resolve once per semester, never persist generated colours as manual overrides.
+internal fun DisplayOptions.resolved(courses: List<Course>): DisplayOptions {
+    if (courses.isEmpty()) return this
+    val assigned = colors.toMutableMap()
+    val available = palette.map { it.toArgb() }.sortedBy { it in colors.values }
+    var index = 0
+    for (course in courses) {
+        if (course.id !in assigned) assigned[course.id] = available[index++ % available.size]
+    }
+    return copy(colors = assigned)
+}
+
 private const val days = "一二三四五六日"
 
 @Composable
@@ -87,6 +103,13 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
     var previous by remember(state.activeTableId, state.term) { mutableStateOf<WeekSchedule?>(null) }
     SideEffect { if (ready != null) previous = ready }
     val snapshot = ready ?: previous
+    val styled = remember(options, snapshot?.courses) { options.resolved(snapshot?.courses.orEmpty()) }
+    var todayRequest by remember(state.activeTableId) { mutableIntStateOf(0) }
+    LaunchedEffect(state.week) { if (state.week != state.currentWeek) todayRequest = 0 }
+    fun today() {
+        todayRequest++
+        onAction(ScheduleAction.GoToToday)
+    }
     val visibleMonday = snapshot?.term?.firstMonday?.plusWeeks(state.week - 1L)
     LaunchedEffect(state.courseResult) {
         val saved = state.courseResult as? CourseResult.Saved
@@ -116,7 +139,7 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
     var weekPicker by remember { mutableStateOf(false) }
     if (weekPicker && count > 0) FormPageDialog(onDismissRequest = { weekPicker = false },
         title = { Text("选择教学周") },
-        confirmButton = { TextButton({ onAction(ScheduleAction.GoToToday); weekPicker = false }) { Text("回到本周") } },
+        confirmButton = { TextButton({ today(); weekPicker = false }) { Text("回到本周") } },
         dismissButton = { TextButton({ weekPicker = false }) { Text("关闭") } },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -140,7 +163,9 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
             Surface(color = scheme.surface.copy(alpha = if (glass && options.photo == null) .30f else .88f)) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 2.dp)) {
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        val narrow = maxWidth < 192.dp + 155.dp * LocalDensity.current.fontScale
+                        val room = maxWidth - 150.dp * LocalDensity.current.fontScale
+                        val narrow = room < 240.dp
+                        val compact = room < 192.dp
                         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 val monday = visibleMonday
@@ -175,7 +200,11 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
                             }
                             Row(if (glass) Modifier.background(scheme.surface.copy(alpha = .76f), RoundedCornerShape(28.dp))
                                 .border(1.dp, scheme.surface, RoundedCornerShape(28.dp)) else Modifier) {
-                                TextButton({ open(Editor.Form(null)) }, enabled = ready != null,
+                                TextButton(::today, enabled = count > 0, modifier = Modifier.size(48.dp),
+                                    contentPadding = PaddingValues(0.dp)) {
+                                    Text("今日", fontSize = 13.sp, maxLines = 1)
+                                }
+                                if (!compact) TextButton({ open(Editor.Form(null)) }, enabled = ready != null,
                                     contentPadding = PaddingValues(horizontal = 4.dp), modifier = Modifier.size(48.dp).semantics { contentDescription = "添加课程" }) {
                                     Text("＋", fontSize = 23.sp)
                                 }
@@ -187,10 +216,11 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
                                     TextButton({ menu = true }, contentPadding = PaddingValues(horizontal = 4.dp),
                                         modifier = Modifier.size(48.dp).semantics { contentDescription = "更多课表操作" }) { Text("⋮", fontSize = 24.sp) }
                                     DropdownMenu(menu, { menu = false }, modifier = Modifier.heightIn(max = 480.dp)) {
+                                        if (compact) DropdownMenuItem({ Text("添加课程") }, { menu = false; open(Editor.Form(null)) }, enabled = ready != null)
                                         if (narrow) DropdownMenuItem({ Text("课程管理") }, { menu = false; open(Editor.All) }, enabled = ready != null)
                                         DropdownMenuItem({ Text("上一周") }, { menu = false; move(-1) }, enabled = state.week > 1)
                                         DropdownMenuItem({ Text("下一周") }, { menu = false; move(1) }, enabled = state.week < count)
-                                        DropdownMenuItem({ Text("回到本周") }, { menu = false; onAction(ScheduleAction.GoToToday) }, enabled = count > 0)
+                                        DropdownMenuItem({ Text("回到本周") }, { menu = false; today() }, enabled = count > 0)
                                         HorizontalDivider()
                                         imports { menu = false }
                                     }
@@ -216,7 +246,7 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
                         val pageExams = remember(week, exams, options.showExams) {
                             if (options.showExams) exams(week) else emptyList()
                         }
-                        WeekGrid(week, state.today, options, pageExams, manageExams, inspectExam) { editor ->
+                        WeekGrid(week, state.today, todayRequest, styled, pageExams, manageExams, inspectExam) { editor ->
                             // A neighbouring preview is not an edit target until the week is settled.
                             if (state.week == week.week && ready != null) open(editor)
                         }
@@ -284,15 +314,18 @@ private fun EmptySchedule(importAction: (() -> Unit)?, tables: (() -> Unit)?, ad
 }
 
 @Composable
-private fun WeekGrid(week: WeekSchedule, today: LocalDate, options: DisplayOptions, exams: List<Exam>, manage: () -> Unit, inspectExam: (Exam) -> Unit, open: (Editor) -> Unit) {
-    val dates = remember(week, options.weekends) { options.dates(week) }
+private fun WeekGrid(week: WeekSchedule, today: LocalDate, todayRequest: Int, options: DisplayOptions, exams: List<Exam>, manage: () -> Unit, inspectExam: (Exam) -> Unit, open: (Editor) -> Unit) {
+    val revealToday = todayRequest > 0 && today in week.days && today.dayOfWeek.value > 5
+    val dates = remember(week, options.weekends, revealToday) {
+        if (revealToday) week.days.keys.toList() else options.dates(week)
+    }
     val grid = remember(week, exams, dates) { ExamGrid(week, exams, dates) }
     var selectedExams by remember { mutableStateOf<List<Exam>>(emptyList()) }
     val inactive = remember(week, options.inactive) { if (options.inactive) week.placeholders() else emptyList() }
     val visible = remember(week, dates, inactive) {
-        (week.lessons + inactive).filter { it.date in dates }
+        (week.lessons + inactive).filter { it.date in dates }.groupBy { it.date }
     }
-    var axis by remember(week.week, today, options.weekends) { mutableStateOf(today.takeIf { it in dates } ?: week.monday) }
+    var axis by remember(week.week, today, options.weekends, todayRequest) { mutableStateOf(today.takeIf { it in dates } ?: week.monday) }
     var selected by remember { mutableStateOf<List<Lesson>>(emptyList()) }
     val glass = LocalGlass.current
     val side = (if (options.showAxisTime) 40.dp else 27.dp) * LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
@@ -305,7 +338,7 @@ private fun WeekGrid(week: WeekSchedule, today: LocalDate, options: DisplayOptio
                 val active = date == axis
                 Column(Modifier.weight(1f).background(
                     if (active) scheme.primary else scheme.surface.copy(alpha = .55f), RoundedCornerShape(10.dp))
-                    .clickable { axis = date }.padding(vertical = 2.dp),
+                    .clickable { axis = date }.semantics { this.selected = active }.padding(vertical = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     val ink = if (active) scheme.onPrimary else if (date == today) scheme.primary else scheme.onSurfaceVariant
                     Text(days[date.dayOfWeek.value - 1].toString(), color = ink, fontSize = 11.sp, lineHeight = 13.sp)
@@ -345,7 +378,7 @@ private fun WeekGrid(week: WeekSchedule, today: LocalDate, options: DisplayOptio
                                         campus = Campus.FUTURE_CITY.takeIf { week.extended && index >= 10 })))
                                 })
                         }
-                        val groups = remember(date, visible) { lessonGroups(visible.filter { it.date == date }) }
+                        val groups = remember(date, visible) { lessonGroups(visible[date].orEmpty()) }
                         groups.forEach { group ->
                             val first = group.first()
                             val top = grid.top(first.firstPeriod - 1)
@@ -354,9 +387,14 @@ private fun WeekGrid(week: WeekSchedule, today: LocalDate, options: DisplayOptio
                             val ghost = first in inactive
                             val accent = if (ghost) scheme.outline else options.color(first.courseId, first.name)
                             val color = if (ghost) scheme.surfaceVariant else if (options.softCards)
-                                lerp(accent, scheme.surface, if (glass) .55f else .63f) else accent
+                                lerp(accent, scheme.surface, if (glass) .43f else .49f) else accent
                             val ink = if (color.luminance() > .18f) Color.Black else Color.White
                             val shape = RoundedCornerShape(options.cardRadius.dp)
+                            val width = columnWidth.value * if (overlap) .4f else 1f
+                            val inset = if (width < 44f * fontScale) 1.5f else 3f
+                            val contentWidth = width - 3f - inset * 2
+                            val font = minOf(options.font.toFloat(),
+                                maxOf(options.font * .85f, (contentWidth - 1f) / (2 * fontScale)))
                             Column(Modifier.offset(y = slot * top).fillMaxWidth(if (overlap) .4f else 1f)
                                 .height(slot * (bottom - top)).padding(1.5.dp).clip(shape).background(color)
                                 .border(1.dp, if (glass) Color.White.copy(alpha = .55f) else accent.copy(alpha = .6f), shape)
@@ -368,15 +406,15 @@ private fun WeekGrid(week: WeekSchedule, today: LocalDate, options: DisplayOptio
                                         if (group.size == 1 && course != null) open(Editor.Form(course))
                                         else selected = group
                                     }
-                                ).padding(horizontal = 3.dp, vertical = 4.dp)) {
+                                ).padding(horizontal = inset.dp, vertical = 4.dp)) {
                                 val title = (if (ghost) "非本周\n" else "") +
                                     (if (group.size > 1) "${group.size}门重叠\n" else "") +
-                                    (first.campus?.takeIf { it != week.campus }?.let { "${it.label()}\n" } ?: "") + options.label(first)
+                                    (first.campus?.takeIf { it != week.campus }?.let { "${it.label()}\n" } ?: "") + options.label(first, balancedName(first.name, contentWidth, font * fontScale))
                                 Text(title, Modifier.weight(1f, fill = false).fillMaxWidth(), color = ink,
                                     textAlign = if (glass) TextAlign.Center else TextAlign.Start,
-                                    fontSize = options.font.sp, lineHeight = (options.font + 3).sp,
+                                    fontSize = font.sp, lineHeight = (font + 2.5f).sp,
                                     fontWeight = FontWeight.SemiBold, overflow = TextOverflow.Ellipsis)
-                                val timeSize = denseTimeFont(columnWidth.value * (if (overlap) .4f else 1f) - 9f,
+                                val timeSize = denseTimeFont(contentWidth,
                                     fontScale, minOf(options.font.toFloat(), 11f))
                                 if (options.time && !ghost && timeSize != null) week.timeOf(first)?.let {
                                     Text(it.start.toString(), Modifier.fillMaxWidth(), textAlign = if (glass) TextAlign.Center else TextAlign.Start, color = ink, fontSize = timeSize.sp,
@@ -505,6 +543,12 @@ private fun ExamCard(block: ExamBlock, options: DisplayOptions, count: Int, widt
             fontSize = timeSize.sp, lineHeight = (timeSize + 2).sp, maxLines = 2, softWrap = false,
             overflow = TextOverflow.Clip)
     }
+}
+
+internal fun balancedName(name: String, width: Float, glyph: Float): String {
+    if (name.length != 4 || width >= 4 * glyph + 1 || width < 2 * glyph ||
+        !name.all { it in '一'..'龥' }) return name
+    return name.take(2) + "\n" + name.takeLast(2)
 }
 
 // The timetable is intentionally dense. If a five-character time cannot fit, the full time remains

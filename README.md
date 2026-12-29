@@ -18,9 +18,9 @@
 
 从教务系统导入课程和考试，在一张周课表里查看上课时间、教室和考场。南望山与未来城的课程可以排在同一天，每节课按所在校区的作息显示。导入后，离线也能查课。
 
-| 经典课表 | 山岚玻璃 | 考试安排 | 设置 |
+| 经典课表 | 山岚玻璃 | 导入与同步 | 设置 |
 | :---: | :---: | :---: | :---: |
-| ![经典风格的七天课表](docs/screenshots/classic.png) | ![山岚背景与悬浮导航](docs/screenshots/glass.png) | ![考试日期、考场与座位号](docs/screenshots/exams.png) | ![课表管理与显示设置](docs/screenshots/settings.png) |
+| ![经典风格的七天课表](docs/screenshots/classic.png) | ![山岚背景与悬浮导航](docs/screenshots/glass.png) | ![教务课程、考试和 ICS 导入](docs/screenshots/import.png) | ![课表管理与显示设置](docs/screenshots/settings.png) |
 
 ## 主要功能
 
@@ -30,6 +30,12 @@
 - **教务增量同步**　课程优先按课程代码和教学班匹配。考试重复导入自动去重，时间、考场或座位号变化时可逐场确认，保留手动维护的记录。
 - **考试安排**　可独立管理多张考试表，切换周视图和列表，也可将考试关联到课表，按实际日期和时间显示。
 - **外观与分享**　经典和山岚玻璃两种风格均支持自定义背景、课程颜色和字号。可分享高清周课表图片，或将单周、整学期安排导出为 ICS 日历。
+
+## 常用设置
+
+- 点击「今日」回到本周并选中当天。隐藏周末时，周六和周日点「今日」会临时显示周末。
+- 在「设置 → 全局默认」选择校区。新建课表、教务和 ICS 导入新表时会预选该校区。已有课表和单独指定校区的课次保持原设置。
+- 在「设置 → 主题与课表显示」切换风格、设置背景或更改课程颜色。手动设置的配色优先。
 
 ## 快速上手
 
@@ -57,6 +63,8 @@ cd CUG-Schedule
 ```
 
 Windows PowerShell 下将最后一行换为 `.\gradlew.bat :app:assembleDebug`。安装包位于 `app/build/outputs/apk/debug/app-debug.apk`。
+
+本地精简版使用 `./gradlew :app:assembleCompact` 构建，输出在 `app/build/outputs/apk/compact/`。精简版启用代码与资源压缩，使用本机调试签名和调试版数据目录。
 
 ## 反馈与贡献
 

@@ -11,6 +11,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,6 +31,7 @@ import kotlin.math.roundToInt
 internal fun Wallpaper(uri: String, opacity: Float) {
     val context = LocalContext.current
     val image by produceState<ImageBitmap?>(null, uri) {
+        value = null
         value = withContext(Dispatchers.IO) {
             runCatching {
                 fun stream() = context.contentResolver.openInputStream(Uri.parse(uri))
@@ -36,7 +39,9 @@ internal fun Wallpaper(uri: String, opacity: Float) {
                 stream()?.use { BitmapFactory.decodeStream(it, null, opts) }
                 require(opts.outWidth > 0 && opts.outHeight > 0)
                 opts.inJustDecodeBounds = false
-                while (maxOf(opts.outWidth, opts.outHeight) / opts.inSampleSize > 2048) opts.inSampleSize *= 2
+                opts.inSampleSize = 1
+                while (opts.outWidth.toLong() * opts.outHeight / opts.inSampleSize / opts.inSampleSize > 2_600_000L ||
+                    maxOf(opts.outWidth, opts.outHeight) / opts.inSampleSize > 2880) opts.inSampleSize *= 2
                 stream()?.use { BitmapFactory.decodeStream(it, null, opts)?.asImageBitmap() }
             }.getOrNull()
         }
@@ -49,6 +54,7 @@ internal fun Wallpaper(uri: String, opacity: Float) {
 internal fun DisplaySettings(initial: DisplayOptions, courses: List<Course>,
                              close: () -> Unit, save: (DisplayOptions) -> Unit) {
     var draft by remember { mutableStateOf(initial) }
+    val previewColors = remember(courses, draft.colors) { draft.resolved(courses) }
     var picker by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val appearance = remember(context) { context.getSharedPreferences("appearance", 0) }
@@ -140,7 +146,7 @@ internal fun DisplaySettings(initial: DisplayOptions, courses: List<Course>,
                 courses.sortedBy { it.details.name }.forEach { course ->
                     Row(Modifier.fillMaxWidth().clickable { picker = course.id }.padding(vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(22.dp).background(draft.color(course.id, course.details.name), CircleShape))
+                        Box(Modifier.size(22.dp).background(previewColors.color(course.id, course.details.name), CircleShape))
                         Spacer(Modifier.width(12.dp))
                         Text(listOfNotNull(course.details.name, course.details.teacher).joinToString(" · "))
                     }
@@ -150,7 +156,7 @@ internal fun DisplaySettings(initial: DisplayOptions, courses: List<Course>,
     picker?.let { id ->
         val course = courses.find { it.id == id }
         val current = if (course == null) draft.background ?: 0xFFD5E3F4.toInt()
-            else draft.color(id, course.details.name).toArgb()
+            else previewColors.color(id, course.details.name).toArgb()
         var hex by remember(id) { mutableStateOf("%06X".format(current and 0xffffff)) }
         val rgb = hex.takeIf { it.length == 6 }?.toIntOrNull(16)?.or(0xff000000.toInt())
         FormPageDialog(onDismissRequest = { picker = null }, title = { Text(course?.details?.name ?: "背景颜色") },
@@ -186,8 +192,8 @@ internal fun DisplaySettings(initial: DisplayOptions, courses: List<Course>,
 
 @Composable
 private fun Toggle(label: String, value: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().toggleable(value, role = Role.Switch, onValueChange = change).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f).padding(end = 12.dp))
-        Switch(value, change)
+        Switch(value, null)
     }
 }

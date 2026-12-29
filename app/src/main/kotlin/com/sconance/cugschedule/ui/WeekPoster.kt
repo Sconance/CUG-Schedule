@@ -17,6 +17,7 @@ private fun LocalTime.minuteOfDay() = hour * 60 + minute
 
 internal fun writePoster(out: OutputStream, name: String, week: WeekSchedule,
                          events: List<ShareEvent>, options: DisplayOptions) {
+    val resolved = options.resolved(week.courses)
     val first = minOf(8, events.minOfOrNull { it.start.hour } ?: 8)
     val last = maxOf(18, events.maxOfOrNull { (it.end.minuteOfDay() + 59) / 60 } ?: 18)
     val step = minOf(248f, 4100f / (last - first))
@@ -86,7 +87,7 @@ internal fun writePoster(out: OutputStream, name: String, week: WeekSchedule,
                     val w = width - 4
                     val lesson = event.lesson
                     val color = if (lesson == null) androidx.compose.ui.graphics.Color(0xffc33819)
-                        else options.color(lesson.courseId, lesson.name)
+                        else resolved.color(lesson.courseId, lesson.name)
                     val ink = if (color.luminance() > .18f) Color.BLACK else Color.WHITE
                     box(x, start, w, h, color.toArgb())
                     canvas.save()

@@ -27,12 +27,13 @@ class MainActivity : ComponentActivity() {
     private val model by viewModels<ScheduleViewModel> {
         viewModelFactory {
             initializer {
+                val debugData = BuildConfig.DEBUG || BuildConfig.BUILD_TYPE == "compact"
                 ScheduleViewModel(
                     DemoScheduleRepository(
                         LocalCampusSettings(applicationContext),
                         LocalTermSettings(applicationContext),
-                        LocalCourseStore(filesDir, showSamples = BuildConfig.DEBUG, seedSamples = false),
-                        LocalCatalogSettings(applicationContext, BuildConfig.DEBUG)
+                        LocalCourseStore(filesDir, showSamples = debugData, seedSamples = false),
+                        LocalCatalogSettings(applicationContext, debugData)
                     ),
                     initialTableId = getSharedPreferences("general", MODE_PRIVATE).let {
                         if (it.getBoolean("restoreLast", false)) it.getString("lastTable", null) else null

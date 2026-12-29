@@ -24,6 +24,7 @@ internal fun SettingsHub(state: ScheduleUiState, close: () -> Unit, tables: () -
                          imports: () -> Unit, share: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("general", 0) }
+    var campus by remember { mutableStateOf(prefs.preferredCampus()) }
     var last by remember { mutableStateOf(prefs.getBoolean("restoreLast", false)) }
     var appearance by remember { mutableStateOf(false) }
     var checking by remember { mutableStateOf(false) }
@@ -45,33 +46,44 @@ internal fun SettingsHub(state: ScheduleUiState, close: () -> Unit, tables: () -
     }
     Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(close) { Text("‹ 返回") }
-        Text("设置", style = MaterialTheme.typography.headlineMedium)
-        Text("通用", style = MaterialTheme.typography.titleMedium)
-        HubRow("课表管理", default?.let { "默认：${it.name}" } ?: "尚未设置默认课表", tables)
-        Card(Modifier.fillMaxWidth()) {
+        PageTitle("设置", close)
+        FormSection("全局默认")
+        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("默认校区与作息", style = MaterialTheme.typography.titleMedium)
+                CampusPair(campus, campus) {
+                    campus = it
+                    prefs.edit().putString("defaultCampus", it.name).apply()
+                }
+                Text("用于新建课表。已有课表和跨校区课程不变。",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        FormSection("课表与启动")
+        HubRow("课表管理", default?.let { "默认：${it.name}" } ?: "尚未设置默认课表", tables, mark = Mark.Calendar)
+        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("启动时恢复上次打开的课表", style = MaterialTheme.typography.titleSmall)
-                    Text(if (last) "保留最近选择" else "打开默认课表", style = MaterialTheme.typography.bodySmall)
+                    Text("启动时恢复上次选择", style = MaterialTheme.typography.titleSmall)
+                    Text(if (last) "打开最近查看的课表" else "打开默认课表", style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(last, { last = it; prefs.edit().putBoolean("restoreLast", it).apply() })
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text("外观", style = MaterialTheme.typography.titleMedium)
-        HubRow("主题与课表显示", table?.name ?: "请先新建课表", { appearance = true }, table != null)
+        FormSection("外观")
+        HubRow("主题与课表显示", table?.name ?: "请先新建课表", { appearance = true }, table != null, mark = Mark.Palette)
         if (table == null) {
             GlassStylePicker(LocalGlass.current) { glass ->
                 context.getSharedPreferences("appearance", 0).edit().putBoolean("glass", glass).apply()
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text("数据与分享", style = MaterialTheme.typography.titleMedium)
-        HubRow("导入与同步", "教务课表、考试、ICS 日历", imports)
-        HubRow("分享课表", "高清图片、ICS 日历", share, week != null)
+        FormSection("数据与分享")
+        HubRow("导入与同步", "教务课表、考试、ICS 日历", imports, mark = Mark.Import)
+        HubRow("分享课表", "高清图片、ICS 日历", share, week != null, mark = Mark.Share)
         Spacer(Modifier.height(6.dp))
-        Text("关于", style = MaterialTheme.typography.titleMedium)
+        FormSection("关于")
         HubRow("CUG 课程表", "版本 ${BuildConfig.VERSION_NAME}", {}, false)
         HubRow(if (checking) "正在检查发布版本…" else "检查更新", "GitHub Releases", {
             checking = true
@@ -79,23 +91,25 @@ internal fun SettingsHub(state: ScheduleUiState, close: () -> Unit, tables: () -
                 result = withContext(Dispatchers.IO) { checkRelease() }
                 checking = false
             }
-        }, !checking)
+        }, !checking, Mark.Update)
         result?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        HubRow("查看发布版本", "在浏览器打开 GitHub Releases", { web("https://github.com/Sconance/CUG-Schedule/releases") })
+        HubRow("查看发布版本", "在浏览器打开 GitHub Releases", { web("https://github.com/Sconance/CUG-Schedule/releases") }, mark = Mark.Update)
         HubRow("开源项目", "查看源码及许可", { web("https://github.com/Sconance/CUG-Schedule") })
     }
 }
 
 @Composable
-internal fun HubRow(title: String, description: String, action: () -> Unit, enabled: Boolean = true) {
+internal fun HubRow(title: String, description: String, action: () -> Unit, enabled: Boolean = true, mark: Mark = Mark.Info) {
     Card(onClick = action, enabled = enabled, modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (LocalGlass.current) .84f else 1f))) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            MarkIcon(mark)
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (enabled) Text("›", color = MaterialTheme.colorScheme.primary)
+            if (enabled) Text("›", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -104,21 +118,22 @@ internal fun HubRow(title: String, description: String, action: () -> Unit, enab
 internal fun ImportCenter(active: Timetable?, close: () -> Unit, school: () -> Unit,
                           calendar: () -> Unit, exams: () -> Unit) {
     BackHandler(onBack = close)
-    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+    Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        TextButton(close) { Text("‹ 返回") }
-        Text("导入与同步", style = MaterialTheme.typography.headlineMedium)
+        PageTitle("导入与同步", close)
         Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primaryContainer,
             shape = MaterialTheme.shapes.large) {
             Column(Modifier.padding(16.dp)) {
                 Text("当前课表", style = MaterialTheme.typography.labelMedium)
                 Text(active?.name ?: "未选择课表", style = MaterialTheme.typography.titleLarge)
                 Text(active?.let { "${it.campus.label()} · ${it.term.weekCount} 周" } ?: "可在导入时新建课表")
+                if (active?.campus != defaultCampus()) Text("新建课表默认使用" + defaultCampus().label() + "校区",
+                    style = MaterialTheme.typography.bodySmall)
             }
         }
-        HubRow("教务课表导入 / 同步", "登录地大信息门户，选择已有课表比对或新建", school)
-        HubRow("教务考试导入", "读取考试信息，选择保存与关联课表", exams)
-        HubRow("ICS 日历导入", "从本地日历文件导入课程", calendar)
+        HubRow("教务课表导入 / 同步", "从信息门户进入教务，更新课表或新建", school, mark = Mark.Calendar)
+        HubRow("教务考试导入", "核对新增场次，逐场确认时间和考场变化", exams, mark = Mark.Exam)
+        HubRow("ICS 日历导入", "从手机选择 .ics 文件", calendar, mark = Mark.File)
         Text("同步前可查看新增、更新、冲突和删除项。", color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall)
     }

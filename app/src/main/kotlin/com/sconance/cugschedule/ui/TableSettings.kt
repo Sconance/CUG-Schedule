@@ -59,13 +59,10 @@ internal fun TableSettings(state: ScheduleUiState, table: Timetable,
     if (discard) AlertDialog(onDismissRequest = { discard = false }, title = { Text("放弃未保存的修改？") },
         confirmButton = { TextButton(close) { Text("放弃修改") } },
         dismissButton = { TextButton({ discard = false }) { Text("继续编辑") } })
-    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(18.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(::requestClose, enabled = !saving) { Text("‹ 课表管理") }
-            Spacer(Modifier.weight(1f))
+    Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().imePadding().padding(18.dp)) {
+        PageTitle("课表详情", ::requestClose, !saving) {
             TextButton(openTable, enabled = !saving && !dirty) { Text("打开课表") }
         }
-        Text("课表详情", style = MaterialTheme.typography.headlineMedium)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("基本信息", style = MaterialTheme.typography.titleMedium)
@@ -94,9 +91,7 @@ internal fun TableSettings(state: ScheduleUiState, table: Timetable,
             } else Text("请填写有效名称和周数", color = MaterialTheme.colorScheme.error)
             HorizontalDivider()
             Text("校区与作息", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Campus.entries.forEach { c -> FilterChip(campus == c, { campus = c }, { Text(c.label()) }) }
-            }
+            CampusPair(campus, defaultCampus()) { campus = it }
             val periods = campus.scheduleOn(state.today).periods
             Text(if (campus == Campus.FUTURE_CITY) "全年固定作息" else "每年自 5 月 1 日、10 月 1 日起调整作息时间")
             Text("今日作息 · 共 ${periods.size} 节")

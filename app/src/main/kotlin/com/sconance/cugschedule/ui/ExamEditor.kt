@@ -66,12 +66,8 @@ internal fun ExamEditor(active: Timetable?, entries: List<ExamTable>, current: E
         TimePickerDialog(context, { _, h, m -> update(LocalTime.of(h, m)) },
             value.hour, value.minute, true).show()
     }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(16.dp)) {
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Text(if (original == null) "手动添加考试" else "编辑考试",
-                Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            TextButton(requestClose) { Text("取消") }
-        }
+    Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().imePadding().padding(16.dp)) {
+        PageTitle(if (original == null) "手动添加考试" else "编辑考试", requestClose)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             FormSection("考试信息")
             if (current != null && original == null) {

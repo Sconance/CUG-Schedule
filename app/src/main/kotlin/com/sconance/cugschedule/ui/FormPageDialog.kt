@@ -3,6 +3,7 @@
 package com.sconance.cugschedule.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -64,11 +65,11 @@ internal fun FormPageDialog(
             }
         }
         Surface(Modifier.fillMaxSize(), color = scheme.background, contentColor = scheme.onBackground) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding(),
+            Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().imePadding(),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.widthIn(max = 640.dp).fillMaxWidth().heightIn(min = 56.dp)
                     .padding(start = 6.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onDismissRequest, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("‹ 返回") }
+                    BackDisc(onDismissRequest)
                     Box(Modifier.weight(1f).padding(start = 4.dp, top = 8.dp, bottom = 8.dp)) {
                         ProvideTextStyle(MaterialTheme.typography.titleLarge) { title() }
                     }
@@ -100,6 +101,8 @@ internal fun DiscardChanges(continueEditing: () -> Unit, discard: () -> Unit) {
 
 @Composable
 internal fun FormSection(title: String) {
-    Text(title, Modifier.padding(top = 6.dp, bottom = 2.dp),
-        style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+    Row(Modifier.padding(top = 8.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.width(4.dp).height(15.dp).background(MaterialTheme.colorScheme.primary, MaterialTheme.shapes.small))
+        Text(title, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleSmall)
+    }
 }

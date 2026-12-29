@@ -26,6 +26,9 @@ import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.*
 
+@OptIn(ExperimentalCoroutinesApi::class)
+private val exportDispatcher = Dispatchers.IO.limitedParallelism(1)
+
 private data class ExportFile(val file: File, val count: Int, val exams: Int,
                               val preview: androidx.compose.ui.graphics.ImageBitmap?)
 
@@ -50,7 +53,7 @@ internal fun ShareScreen(table: Timetable, week: WeekSchedule, exams: List<Exam>
     val result by key(image, full, teachers, rooms, tests, week, exams) {
         produceState<Result<ExportFile>?>(null) {
             message = ""
-            value = withContext(Dispatchers.IO) {
+            value = withContext(exportDispatcher) {
                 runCatching {
                     delay(150)
                     val events = week.exportEvents(if (tests) exams.orEmpty() else emptyList(), full, teachers, rooms)
@@ -60,6 +63,7 @@ internal fun ShareScreen(table: Timetable, week: WeekSchedule, exams: List<Exam>
                     val file = File(directory, UUID.randomUUID().toString() + "-" + name)
                     if (image) file.outputStream().buffered().use { writePoster(it, table.name, week, events, display) }
                     else file.writeText(calendarText(table.id, table.name, events))
+                    ensureActive()
                     val preview = if (image) BitmapFactory.decodeFile(file.path,
                         BitmapFactory.Options().apply { inSampleSize = 4 }).asImageBitmap() else null
                     ExportFile(file, events.size, events.count { it.lesson == null }, preview)
@@ -89,11 +93,8 @@ internal fun ShareScreen(table: Timetable, week: WeekSchedule, exams: List<Exam>
     val output = result?.getOrNull()
     val enabled = !saving && output != null && (image || output.count > 0)
     BackHandler { if (!saving) close() }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("分享课表", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
-            TextButton(close, enabled = !saving) { Text("返回") }
-        }
+    Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().padding(16.dp)) {
+        PageTitle("分享课表", close, !saving)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(table.name, style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

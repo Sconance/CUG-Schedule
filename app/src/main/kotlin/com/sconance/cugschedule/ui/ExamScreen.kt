@@ -131,14 +131,6 @@ internal fun ExamScreen(active: Timetable?, tables: List<Timetable>, entries: Li
                                 }
                             }
                         }
-                        TextButton({ mode(true) }, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                            Text("周视图", fontSize = 13.sp, fontWeight = if (weekly) FontWeight.Bold else FontWeight.Normal,
-                                color = if (weekly) scheme.primary else scheme.onSurfaceVariant)
-                        }
-                        TextButton({ mode(false) }, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                            Text("列表", fontSize = 13.sp, fontWeight = if (!weekly) FontWeight.Bold else FontWeight.Normal,
-                                color = if (!weekly) scheme.primary else scheme.onSurfaceVariant)
-                        }
                         TextButton({ original = null; manual = true }, contentPadding = PaddingValues(horizontal = 3.dp),
                             modifier = Modifier.size(48.dp).semantics { contentDescription = "添加考试" }) { Text("＋", fontSize = 22.sp) }
                         Box {
@@ -155,7 +147,20 @@ internal fun ExamScreen(active: Timetable?, tables: List<Timetable>, entries: Li
                         }
                     }
                 }
-                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = .7f))
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp)
+                    .background(scheme.surfaceVariant.copy(alpha = .7f), MaterialTheme.shapes.large).padding(3.dp)) {
+                    listOf(true, false).forEach { view ->
+                        val chosen = weekly == view
+                        Surface(onClick = { mode(view) }, modifier = Modifier.weight(1f),
+                            shape = MaterialTheme.shapes.large,
+                            color = if (chosen) scheme.primary else androidx.compose.ui.graphics.Color.Transparent) {
+                            Box(Modifier.heightIn(min = 42.dp), contentAlignment = Alignment.Center) {
+                                Text(if (view) "周视图" else "列表", style = MaterialTheme.typography.labelLarge,
+                                    color = if (chosen) scheme.onPrimary else scheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
                 if (!weekly) Row(Modifier.fillMaxWidth().heightIn(min = 30.dp).padding(horizontal = 5.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text("${rows.size} 场 · ${visibleColumns.size} 列" +
@@ -182,9 +187,8 @@ internal fun ExamScreen(active: Timetable?, tables: List<Timetable>, entries: Li
         }
         return
     }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
-        TextButton(onClick = back) { Text("取消导入") }
-        Text("核对考试信息", style = MaterialTheme.typography.titleLarge)
+    Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().padding(16.dp)) {
+        PageTitle("核对考试信息", back)
         Text("${rows.first().term} · ${rows.size} 场 · 点按查看详情")
         Text("请核对学期并确认未筛选课程。下一步选择保存位置。")
         key(current?.id, preview) {

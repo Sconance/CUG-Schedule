@@ -31,7 +31,7 @@ internal fun CugBrowser(onClose: () -> Unit, onExams: ((List<Exam>) -> Unit)? = 
     BackHandler { back() }
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = back) { Text("返回") }
+            BackDisc(back)
             Text(host, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Box {

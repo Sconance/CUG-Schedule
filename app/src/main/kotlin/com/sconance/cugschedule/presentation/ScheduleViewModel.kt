@@ -157,11 +157,7 @@ class ScheduleViewModel(
             is ScheduleAction.SelectWeek -> {
                 val term = old.term ?: return
                 if (action.week in 1..term.weekCount && (action.week != old.week || old.content !is WeekContent.Ready)) {
-                    val next = old.copy(week = action.week, followingToday = false)
-                    val snapshot = (old.content as? WeekContent.Ready)?.schedule
-                    val page = snapshot?.let { repository.projectWeek(it, action.week) }
-                    if (page == null) load(next)
-                    else current.value = next.copy(content = WeekContent.Ready(page))
+                    showWeek(old.copy(week = action.week, followingToday = false))
                 }
             }
             is ScheduleAction.SelectCampus -> {
@@ -188,7 +184,10 @@ class ScheduleViewModel(
                 val term = old.term ?: return
                 update(term.copy(calibratedMonday = null))
             }
-            ScheduleAction.GoToToday -> load(old.copy(followingToday = true, today = dateNow()))
+            ScheduleAction.GoToToday -> {
+                val date = dateNow()
+                showWeek(old.copy(followingToday = true, today = date, week = old.term?.displayWeek(date) ?: old.week))
+            }
             ScheduleAction.Retry -> load(old)
         }
     }
@@ -244,6 +243,13 @@ class ScheduleViewModel(
         if (old.followingToday && old.term != null && old.term.displayWeek(today) != old.week) {
             load(next)
         } else current.value = next
+    }
+
+    private fun showWeek(next: ScheduleUiState) {
+        val snapshot = (next.content as? WeekContent.Ready)?.schedule
+        val page = snapshot?.let { repository.projectWeek(it, next.week) }
+        if (page == null) load(next)
+        else current.value = next.copy(content = WeekContent.Ready(page))
     }
 
     private fun load(selection: ScheduleUiState) {

@@ -14,11 +14,14 @@ internal data class ExamTable(
     val manual: Map<Exam, Exam> = emptyMap()
 )
 
+internal fun List<ExamTable>.indexByMonday(tableId: String?) =
+    filter { tableId in it.targets }.flatMap { it.rows }.distinct().sortedBy { it.time }
+        .groupBy { exam ->
+            runCatching { LocalDate.parse(exam.time.take(10)).with(java.time.DayOfWeek.MONDAY) }.getOrNull()
+        }
+
 internal fun List<ExamTable>.forWeek(tableId: String, monday: LocalDate) =
-    filter { tableId in it.targets }.flatMap { it.rows }.distinct().filter {
-        val date = runCatching { LocalDate.parse(it.time.take(10)) }.getOrNull()
-        date != null && date >= monday && date < monday.plusDays(7)
-    }.sortedBy { it.time }
+    indexByMonday(tableId)[monday].orEmpty()
 
 internal class ExamBook(private val context: Context) {
     private val prefs = context.getSharedPreferences("exam-lists-v1", 0)

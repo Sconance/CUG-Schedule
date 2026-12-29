@@ -13,6 +13,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GlassLayoutTest {
+    @Test fun preferredCampusRoundTrip() {
+        val prefs = InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("campus-test", 0)
+        try {
+            prefs.edit().clear().apply()
+            assertTrue(prefs.preferredCampus() == com.sconance.cugschedule.contract.Campus.NANWANGSHAN)
+            prefs.edit().putString("defaultCampus", "FUTURE_CITY").apply()
+            assertTrue(prefs.preferredCampus() == com.sconance.cugschedule.contract.Campus.FUTURE_CITY)
+        } finally { prefs.edit().clear().apply() }
+    }
+
     @Test fun mixedWeekShowsStableDateAndSeason() {
         val repo = DemoScheduleRepository()
         val week = runBlocking { repo.loadWeek("demo", 4) }
@@ -43,6 +53,7 @@ class GlassLayoutTest {
                 android.os.SystemClock.sleep(100)
             }
             val summary = labels.take(30).joinToString()
+            assertTrue(summary, "今日" in labels)
             assertTrue(summary, labels.any { "09/28–10/04" in it })
             assertTrue(summary, labels.any { "启用冬季作息" in it })
         }

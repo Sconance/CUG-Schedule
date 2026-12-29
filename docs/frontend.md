@@ -149,3 +149,10 @@ exportEvents 使用实际课次，包含调课与补课，排除停课、未上�
 - 课表和考试表共用 WeekPager。普通切周通过 projectWeek 复用学期快照，编辑和导入后重新加载。日期栏通过 Campus.changeOn 判断当天是否切换作息。
 - TableEdit.Configure 在开学日不变时可通过 preserveCalibration 保留手动校准。用户选择恢复按开学日计算时清除校准。
 - 课程编辑页按上课时段组织表单。离开有改动的表单时，可选择继续编辑或放弃修改。
+
+## 页面与偏好
+
+- PageTitle 和 BackDisc 用于页面标题与返回操作，FormSection 用于表单分组，HubRow 用于设置与导入入口。
+- general 中的 defaultCampus 保存校区枚举名称。新表使用 preferredCampus 预选，CampusPair 并排显示两个校区。已有表以自身配置为准。
+- DisplayOptions.resolved 在渲染前为未指定颜色的课程分配色板。设置、课表和图片导出共用这套规则，持久化只保存用户选色。
+- 考试数据变化或切换课表时重建按周一分组的索引。导出任务串行执行，避免同时持有多张高清位图。
