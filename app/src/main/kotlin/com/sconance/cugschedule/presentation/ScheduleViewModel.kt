@@ -1,5 +1,7 @@
 package com.sconance.cugschedule.presentation
 
+import java.time.LocalDate
+import com.sconance.cugschedule.contract.Campus
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.sconance.cugschedule.contract.ScheduleRepository
@@ -23,12 +25,14 @@ data class ScheduleUiState(
     val terms: List<Term> = emptyList(),
     val term: Term? = null,
     val week: Int = 1,
-    val content: WeekContent = WeekContent.Loading
+    val content: WeekContent = WeekContent.Loading,
+    val today: LocalDate = LocalDate.now()
 )
 
 sealed interface ScheduleAction {
     data class SelectTerm(val id: String) : ScheduleAction
     data class SelectWeek(val week: Int) : ScheduleAction
+    data class SelectCampus(val campus: Campus) : ScheduleAction
     data object Retry : ScheduleAction
 }
 
@@ -50,8 +54,18 @@ class ScheduleViewModel(private val repository: ScheduleRepository) : ViewModel(
                 val term = old.term ?: return
                 if (action.week in 1..term.weekCount) load(old.copy(week = action.week))
             }
+            is ScheduleAction.SelectCampus -> {
+                val term = old.term ?: return
+                repository.setCampus(term.timetableId, action.campus)
+                load(old)
+            }
             ScheduleAction.Retry -> load(old)
         }
+    }
+
+    fun refreshDate() {
+        val today = LocalDate.now()
+        if (current.value.today != today) current.value = current.value.copy(today = today)
     }
 
     private fun load(selection: ScheduleUiState) {
@@ -70,7 +84,7 @@ class ScheduleViewModel(private val repository: ScheduleRepository) : ViewModel(
                 current.value = pending
                 val result = repository.loadWeek(term.id, pending.week)
                 ensureActive()
-                current.value = pending.copy(content = WeekContent.Ready(result))
+                current.value = current.value.copy(content = WeekContent.Ready(result))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

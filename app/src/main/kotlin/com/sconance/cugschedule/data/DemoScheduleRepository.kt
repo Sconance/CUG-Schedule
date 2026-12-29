@@ -3,10 +3,16 @@ package com.sconance.cugschedule.data
 import com.sconance.cugschedule.contract.*
 import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.LocalTime
+
 
 // Fictional test data only.
-class DemoScheduleRepository : ScheduleRepository {
+class DemoScheduleRepository(private val settings: CampusSettings? = null) : ScheduleRepository {
+    private var fallback = Campus.NANWANGSHAN
+    override fun setCampus(timetableId: String, campus: Campus) {
+        require(timetableId == term.timetableId)
+        settings?.save(timetableId, campus) ?: run { fallback = campus }
+    }
+
     val term = Term("demo", LocalDate.of(2026, 9, 7), 20)
 
     override suspend fun listTerms() = listOf(term)
@@ -14,10 +20,7 @@ class DemoScheduleRepository : ScheduleRepository {
     override suspend fun loadWeek(termId: String, week: Int): WeekSchedule {
         require(termId == term.id && week in 1..term.weekCount)
         val monday = term.firstMonday.plusWeeks(week.toLong() - 1)
-        val periods = (1..4).map {
-            val start = LocalTime.of(8, 0).plusMinutes((it - 1) * 55L)
-            Period(it, start, start.plusMinutes(45))
-        }
+        val campus = settings?.read(term.timetableId) ?: fallback
         val lessons = buildList {
             if (week <= 16 && week % 2 == 1) {
                 add(Lesson("a-$week", "a", "示例数学", monday, 1, 2, "示例楼 101", null))
@@ -29,6 +32,6 @@ class DemoScheduleRepository : ScheduleRepository {
                 add(Lesson("c-$week", "c", "示例英语", monday.with(DayOfWeek.SUNDAY), 3, 4, null, null))
             }
         }
-        return WeekSchedule(term, week, monday, periods, lessons)
+        return WeekSchedule(term, week, monday, campus, lessons)
     }
 }

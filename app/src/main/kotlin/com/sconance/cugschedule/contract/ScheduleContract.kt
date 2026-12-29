@@ -4,7 +4,7 @@ package com.sconance.cugschedule.contract
 import java.time.LocalDate
 import java.time.LocalTime
 
-data class Term(val id: String, val firstMonday: LocalDate, val weekCount: Int)
+data class Term(val id: String, val firstMonday: LocalDate, val weekCount: Int, val timetableId: String = id)
 data class Period(val number: Int, val start: LocalTime, val end: LocalTime)
 data class Lesson(
     val occurrenceId: String,
@@ -20,11 +20,32 @@ data class WeekSchedule(
     val term: Term,
     val week: Int,
     val monday: LocalDate,
-    val periods: List<Period>,
+    val campus: Campus,
     val lessons: List<Lesson>
-)
+) {
+    val days = (0L..6L).associate { offset ->
+        val date = monday.plusDays(offset)
+        date to campus.scheduleOn(date)
+    }
+    val isMixed = days.values.distinct().size > 1
+
+    fun axisDate(preferred: LocalDate = LocalDate.now()): LocalDate =
+        preferred.takeIf { it in days } ?: monday
+
+    fun periodsOn(date: LocalDate): List<Period> = days.getValue(date).periods
+
+    // Only for sizing the grid. Lesson times always use their own date.
+    val periods: List<Period> get() = periodsOn(monday)
+
+    fun timeOf(lesson: Lesson): ClassTime? {
+        val slots = days[lesson.date]?.periods ?: return null
+        if (lesson.firstPeriod !in 1..lesson.lastPeriod || lesson.lastPeriod > slots.size) return null
+        return ClassTime(slots[lesson.firstPeriod - 1].start, slots[lesson.lastPeriod - 1].end)
+    }
+}
 
 interface ScheduleRepository {
+    fun setCampus(timetableId: String, campus: Campus)
     suspend fun listTerms(): List<Term>
     suspend fun loadWeek(termId: String, week: Int): WeekSchedule
 }

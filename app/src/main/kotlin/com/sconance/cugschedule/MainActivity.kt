@@ -1,6 +1,11 @@
 package com.sconance.cugschedule
 
 import android.os.Bundle
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
@@ -10,14 +15,35 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.sconance.cugschedule.data.DemoScheduleRepository
+import com.sconance.cugschedule.data.LocalCampusSettings
 import com.sconance.cugschedule.presentation.ScheduleViewModel
 import com.sconance.cugschedule.ui.ScheduleScreen
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<ScheduleViewModel> {
         viewModelFactory {
-            initializer { ScheduleViewModel(DemoScheduleRepository()) }
+            initializer { ScheduleViewModel(DemoScheduleRepository(LocalCampusSettings(applicationContext))) }
         }
+    }
+
+    private val dateChanges = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = model.refreshDate()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        ContextCompat.registerReceiver(this, dateChanges, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        model.refreshDate()
+    }
+
+    override fun onStop() {
+        unregisterReceiver(dateChanges)
+        super.onStop()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
