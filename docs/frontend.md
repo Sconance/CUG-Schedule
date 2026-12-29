@@ -12,7 +12,7 @@ git switch -c feature/week-ui
 
 已有本地仓库的同学先切回 main，执行 `git pull --ff-only` 后再创建分支。用 Android Studio 打开包含 settings.gradle.kts 的根目录。Gradle JDK 选 21，SDK Manager 安装 Android SDK Platform 37 和 Build Tools 36.0.0。首次同步需要联网下载依赖。运行 app，设备最低 Android 8.0。
 
-初次进入应看到“课表联调 · 模拟数据”和第 1 周两门课程。点“下一周”应出现周日的示例英语。应用当前没有正式视觉设计，排版、主题和交互由前端决定。
+初次进入按设备日期定位。使用默认学期设置，手动浏览第 1 周可看到两门课程。点“下一周”应出现周日的示例英语。应用当前没有正式视觉设计，排版、主题和交互由前端决定。
 
 ## 2. 谁维护哪些文件
 
@@ -37,12 +37,12 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit)
 
 | 用户操作 | 回调 | 结果 |
 | --- | --- | --- |
-| 选择学期 | `onAction(ScheduleAction.SelectTerm(term.id))` | 切到该学期第 1 周 |
+| 选择学期 | `onAction(ScheduleAction.SelectTerm(term.id))` | 按今天定位该学期 |
 | 点击下一周 | `onAction(ScheduleAction.SelectWeek(state.week + 1))` | 请求目标周，越界忽略 |
 | 跳到第 8 周 | `onAction(ScheduleAction.SelectWeek(8))` | 参数是目标周号 |
 | 加载失败后重试 | `onAction(ScheduleAction.Retry)` | 重试当前选择，未取得学期时重新加载学期列表 |
 
-`state.terms` 是学期列表，`state.term` 是当前学期，可为空。首屏默认第一个学期的第 1 周。样例只有一个学期，暂未提供学期选择控件。快速切周时 ViewModel 取消旧请求，只有最后一次选择可以更新结果。
+`state.terms` 是学期列表，`state.term` 是当前学期，可为空。首屏按设备日期定位第一个学期，详见[学期设置和周次校准](term.md)。样例只有一个学期，暂未提供学期选择控件。快速切周时 ViewModel 取消旧请求，只有最后一次选择可以更新结果。
 
 | state.content | 显示方式 |
 | --- | --- |
@@ -88,4 +88,4 @@ ScheduleScreen(
 
 ## 6. 尚未开放的接口
 
-当前支持学期、周课表读取和校区选择。详情页可以直接显示 Lesson。新增、编辑、删除、调课、导入和同步都还没有写入接口。需要这些操作时，先约定输入字段、作用范围、成功结果和失败提示，再同时修改接口、模拟实现与测试。
+当前已支持学期设置、校准、周课表读取和校区选择。详情页可以直接显示 Lesson。新增、编辑、删除、调课、导入和同步都还没有写入接口。需要这些操作时，先约定输入字段、作用范围、成功结果和失败提示，再同时修改接口、模拟实现与测试。

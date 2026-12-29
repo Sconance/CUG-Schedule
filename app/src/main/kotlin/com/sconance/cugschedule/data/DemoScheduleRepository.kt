@@ -6,14 +6,25 @@ import java.time.LocalDate
 
 
 // Fictional test data only.
-class DemoScheduleRepository(private val settings: CampusSettings? = null) : ScheduleRepository {
+class DemoScheduleRepository(
+    private val settings: CampusSettings? = null,
+    private val termSettings: TermSettings? = null
+) : ScheduleRepository {
     private var fallback = Campus.NANWANGSHAN
     override fun setCampus(timetableId: String, campus: Campus) {
         require(timetableId == term.timetableId)
         settings?.save(timetableId, campus) ?: run { fallback = campus }
     }
 
-    val term = Term("demo", LocalDate.of(2026, 9, 7), 20)
+    private val initial = Term("demo", LocalDate.of(2026, 9, 7), 20)
+    var term = termSettings?.read(initial) ?: initial
+        private set
+
+    override fun saveTerm(term: Term) {
+        require(term.id == this.term.id && term.timetableId == this.term.timetableId)
+        termSettings?.save(term)
+        this.term = term
+    }
 
     override suspend fun listTerms() = listOf(term)
 
@@ -32,6 +43,6 @@ class DemoScheduleRepository(private val settings: CampusSettings? = null) : Sch
                 add(Lesson("c-$week", "c", "示例英语", monday.with(DayOfWeek.SUNDAY), 3, 4, null, null))
             }
         }
-        return WeekSchedule(term, week, monday, campus, lessons)
+        return WeekSchedule(term, week, monday, campus, lessons.filter { it.date >= term.startsOn })
     }
 }

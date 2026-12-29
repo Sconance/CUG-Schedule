@@ -4,7 +4,6 @@ package com.sconance.cugschedule.contract
 import java.time.LocalDate
 import java.time.LocalTime
 
-data class Term(val id: String, val firstMonday: LocalDate, val weekCount: Int, val timetableId: String = id)
 data class Period(val number: Int, val start: LocalTime, val end: LocalTime)
 data class Lesson(
     val occurrenceId: String,
@@ -45,6 +44,7 @@ data class WeekSchedule(
 }
 
 interface ScheduleRepository {
+    fun saveTerm(term: Term)
     fun setCampus(timetableId: String, campus: Campus)
     suspend fun listTerms(): List<Term>
     suspend fun loadWeek(termId: String, week: Int): WeekSchedule

@@ -69,7 +69,7 @@ class ScheduleTest {
                 if (week == 1) withContext(NonCancellable) { delay(500) }
                 return demo.loadWeek(termId, week)
             }
-        })
+        }) { demo.term.startDate }
         runCurrent()
         assertEquals(WeekContent.Loading, model.state.value.content)
         model.dispatch(ScheduleAction.SelectWeek(2))
