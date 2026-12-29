@@ -20,9 +20,11 @@ import com.sconance.cugschedule.presentation.ScheduleUiState
 import java.time.LocalDate
 import com.sconance.cugschedule.data.ExamBook
 import com.sconance.cugschedule.data.forWeek
+import com.sconance.cugschedule.data.courseConflicts
+import com.sconance.cugschedule.presentation.WeekContent
 
 @Composable
-fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit) {
+fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek: suspend (String, Int) -> WeekSchedule) {
     val resolver = LocalContext.current.applicationContext.contentResolver
     var exams by rememberSaveable { mutableStateOf(false) }
     val active = state.catalog.tables.find { it.id == state.activeTableId }
@@ -46,7 +48,7 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit) {
             AlertDialog(onDismissRequest = { exams = false }, title = { Text("考试表读取失败，原数据已保留") },
                 confirmButton = { TextButton({ revision++; exams = false }) { Text("返回") } })
         } else key(active.id) {
-            ExamScreen(active, state.catalog.tables, lists.getOrThrow(),
+            ExamScreen(active, state.catalog.tables, lists.getOrThrow(), loadWeek,
                 { book.save(it); revision++ }, { book.remove(it); revision++ }) { exams = false }
         }
         return
@@ -102,21 +104,37 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit) {
                 }
             }
         }
-        else -> ScheduleScreen(state, send, exams = { week ->
-            lists.getOrNull().orEmpty().forWeek(week.term.timetableId, week.monday)
-        }, manageExams = { exams = true }) { dismiss ->
-            Column {
-                DropdownMenuItem({ Text("课表管理") }, {
-                    dismiss()
-                    send(ScheduleAction.ClearTableResult)
-                    manage = true
-                })
-                DropdownMenuItem({ Text("课表设置与切换") }, { dismiss(); openSettings() }, enabled = active != null)
-                DropdownMenuItem({ Text("考试安排") }, { dismiss(); exams = true }, enabled = active != null)
-                DropdownMenuItem({ Text("教务导入") }, { dismiss(); browser = true })
-                DropdownMenuItem({ Text("导入 .ics") }, { dismiss(); file.launch(arrayOf("*/*")) })
+        else -> {
+            val check = rememberConflictCheck()
+            val ready = (state.content as? WeekContent.Ready)?.schedule
+            fun dispatch(action: ScheduleAction) {
+                if (action !is ScheduleAction.EditCourse || active == null || ready == null ||
+                    action.edit is CourseEdit.Cancel || action.edit is CourseEdit.Delete) {
+                    send(action)
+                    return
+                }
+                check.run({
+                    courseConflicts(active, ready.courses, lists.getOrThrow(), action.edit)
+                }) { confirmed ->
+                    send(if (confirmed) ScheduleAction.EditCourse(CourseEdit.Confirmed(action.edit)) else action)
+                }
             }
-
+            ScheduleScreen(state, ::dispatch, exams = { week ->
+                lists.getOrNull().orEmpty().forWeek(week.term.timetableId, week.monday)
+            }, manageExams = { exams = true }) { dismiss ->
+                Column {
+                    DropdownMenuItem({ Text("课表管理") }, {
+                        dismiss()
+                        send(ScheduleAction.ClearTableResult)
+                        manage = true
+                    })
+                    DropdownMenuItem({ Text("课表设置与切换") }, { dismiss(); openSettings() }, enabled = active != null)
+                    DropdownMenuItem({ Text("考试安排") }, { dismiss(); exams = true }, enabled = active != null)
+                    DropdownMenuItem({ Text("教务导入") }, { dismiss(); browser = true })
+                    DropdownMenuItem({ Text("导入 .ics") }, { dismiss(); file.launch(arrayOf("*/*")) })
+                }
+            }
+            ConflictDialog(check)
         }
     }
 }

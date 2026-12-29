@@ -3,7 +3,7 @@ package com.sconance.cugschedule.data
 import com.sconance.cugschedule.contract.*
 import java.util.UUID
 
-internal fun CourseDraft.validate(term: Term, campus: Campus): CourseResult.Failed? {
+internal fun CourseDraft.validate(term: Term, campus: Campus, allowOverlap: Boolean = false): CourseResult.Failed? {
     if (name.isBlank()) return CourseResult.Failed(CourseIssue.NAME)
     if (meetings.isEmpty()) return CourseResult.Failed(CourseIssue.NO_MEETINGS)
     meetings.forEachIndexed { i, m ->
@@ -14,7 +14,7 @@ internal fun CourseDraft.validate(term: Term, campus: Campus): CourseResult.Fail
             return CourseResult.Failed(CourseIssue.WEEKS, i)
         if (1 in m.weeks && term.firstMonday.with(m.day) < term.startsOn)
             return CourseResult.Failed(CourseIssue.BEFORE_START, i)
-        if (meetings.take(i).any { m.overlaps(it, term, campus) }) return CourseResult.Failed(CourseIssue.OVERLAP, i)
+        if (!allowOverlap && meetings.take(i).any { m.overlaps(it, term, campus) }) return CourseResult.Failed(CourseIssue.OVERLAP, i)
     }
     return null
 }
@@ -25,8 +25,9 @@ private fun CourseDraft.normalized() = copy(
     meetings = meetings.map { it.copy(room = it.room?.trim()?.ifEmpty { null }, weeks = it.weeks.toSortedSet()) }
 )
 
-internal fun MutableList<Course>.edit(edit: CourseEdit, term: Term, campus: Campus): CourseResult {
+internal fun MutableList<Course>.edit(edit: CourseEdit, term: Term, campus: Campus, allowOverlap: Boolean = false): CourseResult {
     val id = when (edit) {
+        is CourseEdit.Confirmed -> return edit(edit.edit, term, campus, true)
         is CourseEdit.Add -> UUID.randomUUID().toString()
         is CourseEdit.Adjust -> edit.id
         is CourseEdit.Update -> edit.id
@@ -35,7 +36,8 @@ internal fun MutableList<Course>.edit(edit: CourseEdit, term: Term, campus: Camp
     val index = indexOfFirst { it.id == id }
     if (edit !is CourseEdit.Add && index < 0) return CourseResult.Failed(CourseIssue.NOT_FOUND)
     val draft = when (edit) {
-        is CourseEdit.Adjust -> return adjust(index, edit, term, campus)
+        is CourseEdit.Confirmed -> error("Already unwrapped")
+        is CourseEdit.Adjust -> return adjust(index, edit, term, campus, allowOverlap)
         is CourseEdit.Add -> edit.draft
         is CourseEdit.Update -> edit.draft
         is CourseEdit.Delete -> {
@@ -43,12 +45,12 @@ internal fun MutableList<Course>.edit(edit: CourseEdit, term: Term, campus: Camp
             return CourseResult.Saved(id)
         }
     }
-    draft.validate(term, campus)?.let { return it }
+    draft.validate(term, campus, allowOverlap)?.let { return it }
     val course = Course(id, draft.normalized(), getOrNull(index)?.changes.orEmpty(),
         getOrNull(index)?.schoolName, locallyEdited = true)
     if (course.records(term).any { it.change.originalWeek != null && it.original == null })
         return CourseResult.Failed(CourseIssue.ACTIVE_CHANGE)
-    if (course.hasConflict(term, campus)) return CourseResult.Failed(CourseIssue.OVERLAP)
+    if (!allowOverlap && course.hasConflict(term, campus)) return CourseResult.Failed(CourseIssue.OVERLAP)
     if (index < 0) add(course) else this[index] = course
     return CourseResult.Saved(id)
 }

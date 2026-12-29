@@ -62,7 +62,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val state by model.state.collectAsStateWithLifecycle()
-            MaterialTheme { ImportHost(state, model::dispatch) }
+            MaterialTheme { ImportHost(state, model::dispatch, model::weekForConflictCheck) }
         }
     }
 }

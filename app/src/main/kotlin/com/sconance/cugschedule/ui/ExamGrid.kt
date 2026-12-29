@@ -6,17 +6,8 @@ import com.sconance.cugschedule.importer.Exam
 import java.time.LocalDate
 import java.time.LocalTime
 
-private val range = Regex("""(\d{4}-\d\d-\d\d)\s*[(（]?\s*(\d{1,2}):(\d\d)\s*[-~～至—–]\s*(\d{1,2}):(\d\d)\s*[)）]?""")
-
-internal data class TimedExam(val exam: Exam, val date: LocalDate, val start: LocalTime, val end: LocalTime)
-
-internal fun Exam.timed(): TimedExam? {
-    val (date, h, m, eh, em) = range.matchEntire(time.trim())?.destructured ?: return null
-    return runCatching {
-        TimedExam(this, LocalDate.parse(date), LocalTime.of(h.toInt(), m.toInt()),
-            LocalTime.of(eh.toInt(), em.toInt())).takeIf { it.start < it.end }
-    }.getOrNull()
-}
+import com.sconance.cugschedule.importer.TimedExam
+import com.sconance.cugschedule.importer.timed
 
 internal data class ExamBlock(val item: TimedExam, val top: Float, val bottom: Float) {
     fun overlaps(from: Float, to: Float) = top < to && bottom > from

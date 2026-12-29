@@ -19,7 +19,7 @@ import java.time.LocalTime
 
 @Composable
 internal fun ExamEditor(active: Timetable, entries: List<ExamTable>, current: ExamTable?,
-                        original: Exam?, close: () -> Unit, save: (ExamTable) -> Unit) {
+                        original: Exam?, close: () -> Unit, save: (ExamTable, Exam) -> Unit) {
     BackHandler { close() }
     val context = LocalContext.current
     val parsed = original?.timed()
@@ -115,9 +115,10 @@ internal fun ExamEditor(active: Timetable, entries: List<ExamTable>, current: Ex
             if (semester != null && !(original != null && book.rows.size == 1)) {
                 for (k in listOf("xnmc", "xqmmc")) values[k] = semester.getValue(k)
             }
-            val changed = try { book.changeExam(original, Exam(values)) }
+            val replacement = Exam(values)
+            val changed = try { book.changeExam(original, replacement) }
                 catch (e: IllegalArgumentException) { error = e.message; return@Button }
-            save(changed)
+            save(changed, replacement)
         }, Modifier.fillMaxWidth(), enabled = valid) { Text("保存考试") }
     }
 }

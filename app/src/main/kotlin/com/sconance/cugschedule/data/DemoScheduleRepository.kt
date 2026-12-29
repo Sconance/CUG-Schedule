@@ -150,7 +150,7 @@ class DemoScheduleRepository(
                 for (course in courseStore.read(old.term)) {
                     if (course.details.meetings.any { it.lastPeriod > (it.campus ?: edit.campus).scheduleOn(term.firstMonday).periods.size })
                         return TableResult.Failed(TableIssue.PERIOD_LIMIT)
-                    if (course.details.validate(term, edit.campus) != null)
+                    if (course.details.validate(term, edit.campus, allowOverlap = true) != null)
                         return TableResult.Failed(TableIssue.OUTSIDE_TERM)
                     if (course.changes.mapNotNull { it.target }.any {
                             term.weekOn(it.date) == null || it.time(edit.campus) == null

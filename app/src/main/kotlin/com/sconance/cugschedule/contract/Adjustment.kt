@@ -34,15 +34,20 @@ data class ChangeRecord(
     val original: Lesson?
 )
 
-internal fun Course.keyFor(week: Int, meeting: Meeting) =
-    "$id:$week:${meeting.day.value}:${meeting.firstPeriod}"
+internal fun Course.keyFor(week: Int, meeting: Meeting, index: Int = details.meetings.indexOf(meeting)): String {
+    val base = "$id:$week:${meeting.day.value}:${meeting.firstPeriod}"
+    val ordinal = details.meetings.take(index.coerceAtLeast(0)).count {
+        week in it.weeks && it.day == meeting.day && it.firstPeriod == meeting.firstPeriod
+    }
+    return if (ordinal == 0) base else "$base:$ordinal"
+}
 
 fun Course.regularLessons(term: Term, week: Int): List<Lesson> {
     val monday = term.firstMonday.plusWeeks(week - 1L)
-    return details.meetings.mapNotNull { m ->
+    return details.meetings.mapIndexedNotNull { index, m ->
         val date = monday.with(m.day)
-        if (week !in m.weeks || date < term.startsOn) return@mapNotNull null
-        Lesson(keyFor(week, m), id, details.name, date,
+        if (week !in m.weeks || date < term.startsOn) return@mapIndexedNotNull null
+        Lesson(keyFor(week, m, index), id, details.name, date,
             m.firstPeriod, m.lastPeriod, m.room, details.teacher, m.campus)
     }
 }

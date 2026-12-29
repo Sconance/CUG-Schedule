@@ -25,7 +25,7 @@ internal fun Course.hasConflict(term: Term, campus: Campus): Boolean {
 }
 
 internal fun MutableList<Course>.adjust(
-    index: Int, edit: CourseEdit.Adjust, term: Term, campus: Campus
+    index: Int, edit: CourseEdit.Adjust, term: Term, campus: Campus, allowOverlap: Boolean
 ): CourseResult {
     val course = this[index]
     val previous = course.changes.find { it.occurrenceId == edit.occurrenceId }
@@ -52,12 +52,8 @@ internal fun MutableList<Course>.adjust(
         val week = when {
             edit is CourseEdit.Extra -> null
             previous != null -> previous.originalWeek
-            else -> course.details.meetings.firstNotNullOfOrNull { meeting ->
-                meeting.weeks.firstOrNull { w ->
-                    w in 1..term.weekCount &&
-                        course.keyFor(w, meeting) == key &&
-                        course.regularLessons(term, w).any { it.occurrenceId == key }
-                }
+            else -> course.details.meetings.flatMap { it.weeks }.distinct().firstOrNull { w ->
+                w in 1..term.weekCount && course.regularLessons(term, w).any { it.occurrenceId == key }
             } ?: return missing
         }
         val normalized = target?.copy(room = target.room?.trim()?.ifEmpty { null })
@@ -68,7 +64,16 @@ internal fun MutableList<Course>.adjust(
         }
     }
     val updated = course.copy(changes = next)
-    if (updated.hasConflict(term, campus)) return CourseResult.Failed(CourseIssue.OVERLAP)
+    if (!allowOverlap && edit !is CourseEdit.Cancel) {
+        val affected = listOfNotNull(previous?.originalWeek, next.lastOrNull()?.target?.date?.let(term::weekOn))
+        for (w in affected.distinct()) {
+            val before = course.lessons(term, w).toSet()
+            val after = updated.lessons(term, w)
+            if (after.any { a -> a !in before && after.any { b ->
+                    a.occurrenceId != b.occurrenceId && a.slot().overlaps(b.slot(), campus)
+                } }) return CourseResult.Failed(CourseIssue.OVERLAP)
+        }
+    }
     this[index] = updated
     return CourseResult.Saved(course.id)
 }

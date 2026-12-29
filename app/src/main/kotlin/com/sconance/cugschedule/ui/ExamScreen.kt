@@ -19,6 +19,7 @@ import com.sconance.cugschedule.data.*
 
 @Composable
 internal fun ExamScreen(active: Timetable, tables: List<Timetable>, entries: List<ExamTable>,
+                        loadWeek: suspend (String, Int) -> com.sconance.cugschedule.contract.WeekSchedule,
                         save: (ExamTable) -> Unit, remove: (String) -> Unit, close: () -> Unit) {
     var selected by remember { mutableStateOf((entries.find { active.id in it.targets } ?: entries.firstOrNull())?.id) }
     val current = entries.find { it.id == selected } ?: entries.firstOrNull()
@@ -30,11 +31,15 @@ internal fun ExamScreen(active: Timetable, tables: List<Timetable>, entries: Lis
     var original by remember { mutableStateOf<Exam?>(null) }
     var removing by remember { mutableStateOf<Exam?>(null) }
     if (manual) {
-        ExamEditor(active, entries, current, original, { manual = false }) {
-            save(it)
-            selected = it.id
-            manual = false
+        val check = rememberConflictCheck()
+        ExamEditor(active, entries, current, original, { manual = false }) { changed, replacement ->
+            check.run({ examConflicts(changed, original, replacement, entries, tables, loadWeek) }) {
+                save(changed)
+                selected = changed.id
+                manual = false
+            }
         }
+        ConflictDialog(check)
         return
     }
     removing?.let { exam ->

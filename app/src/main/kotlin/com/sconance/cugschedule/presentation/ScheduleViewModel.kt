@@ -222,6 +222,8 @@ class ScheduleViewModel(
         load(old.copy(terms = terms, term = term, followingToday = true, today = dateNow()))
     }
 
+    internal suspend fun weekForConflictCheck(termId: String, week: Int) = repository.loadWeek(termId, week)
+
     fun refreshDate() {
         val old = current.value
         val today = dateNow()
