@@ -27,15 +27,26 @@ data class CourseDraft(
     val teacher: String? = null
 )
 
-data class Course(val id: String, val details: CourseDraft)
+data class Course(val id: String, val details: CourseDraft, val changes: List<LessonChange> = emptyList())
 
 sealed interface CourseEdit {
+    sealed interface Adjust : CourseEdit {
+        val id: String
+        val occurrenceId: String?
+    }
+    data class Move(override val id: String, override val occurrenceId: String, val target: LessonSlot) : Adjust
+    data class Cancel(override val id: String, override val occurrenceId: String) : Adjust
+    data class Extra(override val id: String, val target: LessonSlot) : Adjust {
+        override val occurrenceId: String? = null
+    }
+    data class Undo(override val id: String, override val occurrenceId: String) : Adjust
+
     data class Add(val draft: CourseDraft) : CourseEdit
     data class Update(val id: String, val draft: CourseDraft) : CourseEdit
     data class Delete(val id: String) : CourseEdit
 }
 
-enum class CourseIssue { NAME, NO_MEETINGS, PERIODS, WEEKS, BEFORE_START, OVERLAP, NOT_FOUND, STORAGE }
+enum class CourseIssue { NAME, NO_MEETINGS, PERIODS, WEEKS, BEFORE_START, OVERLAP, OUTSIDE_TERM, ACTIVE_CHANGE, NOT_FOUND, STORAGE }
 
 sealed interface CourseResult {
     data object Saving : CourseResult

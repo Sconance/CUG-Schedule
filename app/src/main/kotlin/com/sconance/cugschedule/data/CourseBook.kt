@@ -31,12 +31,14 @@ private fun CourseDraft.normalized() = copy(
 internal fun MutableList<Course>.edit(edit: CourseEdit, term: Term, campus: Campus): CourseResult {
     val id = when (edit) {
         is CourseEdit.Add -> UUID.randomUUID().toString()
+        is CourseEdit.Adjust -> edit.id
         is CourseEdit.Update -> edit.id
         is CourseEdit.Delete -> edit.id
     }
     val index = indexOfFirst { it.id == id }
     if (edit !is CourseEdit.Add && index < 0) return CourseResult.Failed(CourseIssue.NOT_FOUND)
     val draft = when (edit) {
+        is CourseEdit.Adjust -> return adjust(index, edit, term, campus)
         is CourseEdit.Add -> edit.draft
         is CourseEdit.Update -> edit.draft
         is CourseEdit.Delete -> {
@@ -45,19 +47,15 @@ internal fun MutableList<Course>.edit(edit: CourseEdit, term: Term, campus: Camp
         }
     }
     draft.validate(term, campus)?.let { return it }
-    val course = Course(id, draft.normalized())
+    val course = Course(id, draft.normalized(), getOrNull(index)?.changes.orEmpty())
+    if (course.records(term).any { it.change.originalWeek != null && it.original == null })
+        return CourseResult.Failed(CourseIssue.ACTIVE_CHANGE)
+    if (course.hasConflict(term)) return CourseResult.Failed(CourseIssue.OVERLAP)
     if (index < 0) add(course) else this[index] = course
     return CourseResult.Saved(id)
 }
 
 internal fun List<Course>.expand(term: Term, week: Int): List<Lesson> {
-    val monday = term.firstMonday.plusWeeks(week - 1L)
-    return flatMap { (id, details) ->
-        details.meetings.mapNotNull { m ->
-            val date = monday.with(m.day)
-            if (week !in m.weeks || date < term.startsOn) return@mapNotNull null
-            Lesson("$id:$week:${m.day.value}:${m.firstPeriod}", id, details.name, date,
-                m.firstPeriod, m.lastPeriod, m.room, details.teacher)
-        }
-    }.sortedWith(compareBy(Lesson::date, Lesson::firstPeriod, Lesson::lastPeriod))
+    return flatMap { it.lessons(term, week) }
+        .sortedWith(compareBy(Lesson::date, Lesson::firstPeriod, Lesson::lastPeriod))
 }

@@ -23,6 +23,10 @@ data class WeekSchedule(
     val lessons: List<Lesson>,
     val courses: List<Course> = emptyList()
 ) {
+    val weekChanges: List<ChangeRecord> get() = courses.flatMap { it.records(term) }.filter {
+        it.change.originalWeek == week || it.change.target?.let { slot -> term.weekOn(slot.date) } == week
+    }
+
     val days = (0L..6L).associate { offset ->
         val date = monday.plusDays(offset)
         date to campus.scheduleOn(date)

@@ -10,6 +10,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.time.DayOfWeek
+import java.time.LocalDate
 import java.util.UUID
 
 interface CourseStore {
@@ -55,20 +56,40 @@ class LocalCourseStore(private val directory: File, private val showSamples: Boo
                 Meeting(DayOfWeek.of(m.getInt("day")), m.getInt("first"), m.getInt("last"),
                     List(weeks.length()) { weeks.getInt(it) }.toSet(), m.optString("room").ifBlank { null })
             }
+            val changes = if (row.has("changes")) row.getJSONArray("changes") else JSONArray()
+            val exceptions = List(changes.length()) { j ->
+                val c = changes.getJSONObject(j)
+                val week = if (c.has("week")) c.getInt("week") else null
+                val target = if (c.has("date")) LessonSlot(
+                    LocalDate.parse(c.getString("date")), c.getInt("first"), c.getInt("last"),
+                    c.optString("room").ifBlank { null }
+                ) else null
+                LessonChange(c.getString("occurrence"), week, target)
+            }
             Course(row.getString("id"), CourseDraft(row.getString("name"), meetings,
-                row.optString("teacher").ifBlank { null }))
+                row.optString("teacher").ifBlank { null }), exceptions)
         }
     }
 
     private fun encode(courses: List<Course>): String {
         val rows = JSONArray()
-        for ((id, details) in courses) {
+        for ((id, details, changes) in courses) {
             val slots = JSONArray()
             for (m in details.meetings) {
                 slots.put(JSONObject().put("day", m.day.value).put("first", m.firstPeriod)
                     .put("last", m.lastPeriod).put("weeks", JSONArray(m.weeks)).put("room", m.room))
             }
-            rows.put(JSONObject().put("id", id).put("name", details.name)
+            val exceptions = JSONArray()
+            for (change in changes) {
+                val item = JSONObject().put("occurrence", change.occurrenceId)
+                change.originalWeek?.let { item.put("week", it) }
+                change.target?.let { slot ->
+                    item.put("date", slot.date.toString()).put("first", slot.firstPeriod)
+                        .put("last", slot.lastPeriod).put("room", slot.room)
+                }
+                exceptions.put(item)
+            }
+            rows.put(JSONObject().put("changes", exceptions).put("id", id).put("name", details.name)
                 .put("teacher", details.teacher).put("meetings", slots))
         }
         return rows.toString()

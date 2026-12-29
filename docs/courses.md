@@ -43,7 +43,7 @@ onAction(ScheduleAction.EditCourse(CourseEdit.Update(course.id, editedDraft)))
 onAction(ScheduleAction.EditCourse(CourseEdit.Delete(course.id)))
 ```
 
-课程 ID 由后端分配，更新后保持不变。同名课程可共存。删除一组时间用 Update，删除整门用 Delete。只取消某一周可在该组 weeks 中去掉对应周次，若变为空则移除该组。不同课程撞课会同时保留。
+课程 ID 由后端分配，更新后保持不变。同名课程可共存。删除一组时间用 Update，删除整门用 Delete。临时取消或移动一次课请使用[单次变更接口](adjustments.md)，保留撤销能力。不同课程撞课会同时保留。
 
 ## 保存反馈
 
