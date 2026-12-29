@@ -6,18 +6,15 @@ import java.util.UUID
 internal fun CourseDraft.validate(term: Term, campus: Campus): CourseResult.Failed? {
     if (name.isBlank()) return CourseResult.Failed(CourseIssue.NAME)
     if (meetings.isEmpty()) return CourseResult.Failed(CourseIssue.NO_MEETINGS)
-    val limit = campus.scheduleOn(term.firstMonday).periods.size
     meetings.forEachIndexed { i, m ->
+        val limit = (m.campus ?: campus).scheduleOn(term.firstMonday).periods.size
         if (m.firstPeriod !in 1..limit || m.lastPeriod !in m.firstPeriod..limit)
             return CourseResult.Failed(CourseIssue.PERIODS, i)
         if (m.weeks.isEmpty() || m.weeks.any { it !in 1..term.weekCount })
             return CourseResult.Failed(CourseIssue.WEEKS, i)
         if (1 in m.weeks && term.firstMonday.with(m.day) < term.startsOn)
             return CourseResult.Failed(CourseIssue.BEFORE_START, i)
-        if (meetings.take(i).any { other ->
-            m.day == other.day && m.firstPeriod <= other.lastPeriod &&
-                other.firstPeriod <= m.lastPeriod && m.weeks.any { it in other.weeks }
-        }) return CourseResult.Failed(CourseIssue.OVERLAP, i)
+        if (meetings.take(i).any { m.overlaps(it, term, campus) }) return CourseResult.Failed(CourseIssue.OVERLAP, i)
     }
     return null
 }
@@ -51,7 +48,7 @@ internal fun MutableList<Course>.edit(edit: CourseEdit, term: Term, campus: Camp
         getOrNull(index)?.schoolName, locallyEdited = true)
     if (course.records(term).any { it.change.originalWeek != null && it.original == null })
         return CourseResult.Failed(CourseIssue.ACTIVE_CHANGE)
-    if (course.hasConflict(term)) return CourseResult.Failed(CourseIssue.OVERLAP)
+    if (course.hasConflict(term, campus)) return CourseResult.Failed(CourseIssue.OVERLAP)
     if (index < 0) add(course) else this[index] = course
     return CourseResult.Saved(id)
 }

@@ -45,22 +45,19 @@ class ImportPreview internal constructor(
     fun selected(includeConflicts: Boolean = false) =
         if (includeConflicts) lessons else lessons.filterNot { it in conflicting }
 
-    fun courses(includeConflicts: Boolean = false) = selected(includeConflicts).asDrafts(table.term)
+    fun courses(includeConflicts: Boolean = false) = selected(includeConflicts).asDrafts(table.term, table.campus)
 }
 
-internal fun List<ImportedLesson>.asDrafts(term: Term): List<CourseDraft> {
+internal fun List<ImportedLesson>.asDrafts(term: Term, campus: Campus): List<CourseDraft> {
     return groupBy { it.name to it.teacher }.flatMap { (key, rows) ->
         val groups = mutableListOf<MutableList<Meeting>>()
         for ((pattern, dates) in rows.groupBy {
             val s = it.slot
-            Meeting(s.date.dayOfWeek, s.firstPeriod, s.lastPeriod, emptySet(), s.room)
+            Meeting(s.date.dayOfWeek, s.firstPeriod, s.lastPeriod, emptySet(), s.room, s.campus)
         }) {
             val meeting = pattern.copy(weeks = dates.map { term.weekOn(it.slot.date)!! }.toSortedSet())
             val group = groups.find { existing ->
-                existing.none { m ->
-                    m.day == meeting.day && m.firstPeriod <= meeting.lastPeriod &&
-                        meeting.firstPeriod <= m.lastPeriod && m.weeks.any { it in meeting.weeks }
-                }
+                existing.none { it.overlaps(meeting, term, campus) }
             } ?: mutableListOf<Meeting>().also { groups.add(it) }
             group.add(meeting)
         }

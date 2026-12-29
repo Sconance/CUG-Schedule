@@ -29,7 +29,7 @@ internal const val GRID_SCRIPT = """
     const font = b.querySelector('.title font') || title || b;
     const style = doc.defaultView.getComputedStyle(font);
     rows.push({cell:b.closest('td').id, name:title?title.textContent.trim():'',
-      time:field('节/周'), teacher:field('教师'), room:field('上课地点'),
+      time:field('节/周'), teacher:field('教师'), room:field('上课地点'), campus:field('上课校区') || field('校区'),
       pending:style.color==='rgb(255, 0, 0)' || style.fontStyle==='italic'});
   }
   return {rows:rows, other:/其[它他]课程[：:]\s*\S/.test(grid.innerText)};
@@ -81,9 +81,16 @@ class CugSource(private val json: String) : ScheduleSource {
                 }
                 require(weeks.isNotEmpty())
                 val location = row.optString("room").trim()
-                if ((location.startsWith("未来城校区") && table.campus != Campus.FUTURE_CITY) ||
-                    (location.startsWith("南望山校区") && table.campus != Campus.NANWANGSHAN))
-                    warnings.add("有课程的校区与目标课表不同，请核对校区作息")
+                val hint = (row.optString("campus") + " " + location).replace(Regex("""[\s\u00a0]"""), "")
+                val campus = when {
+                    "未来城" in hint && "南望山" in hint -> {
+                        warnings.add("$name 校区信息不一致，暂跟随课表，请手动核对")
+                        null
+                    }
+                    "未来城" in hint -> Campus.FUTURE_CITY
+                    "南望山" in hint -> Campus.NANWANGSHAN
+                    else -> null
+                }
                 val room = location.removePrefix("未来城校区").removePrefix("南望山校区").trim()
                 for (week in weeks) {
                     val date = table.term.firstMonday.plusWeeks(week - 1L).with(day)
@@ -92,7 +99,7 @@ class CugSource(private val json: String) : ScheduleSource {
                         warnings.add("$name 部分日期不在目标学期，已跳过")
                         continue
                     }
-                    lessons.add(ImportedLesson(name, row.optString("teacher"), LessonSlot(date, first, last, room)))
+                    lessons.add(ImportedLesson(name, row.optString("teacher"), LessonSlot(date, first, last, room, campus)))
                 }
             } catch (e: ImportError) {
                 throw e

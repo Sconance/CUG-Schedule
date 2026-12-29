@@ -21,7 +21,7 @@ internal sealed interface Editor {
     data class Confirm(val message: String, val edit: CourseEdit) : Editor
 }
 
-private fun LessonSlot.description() = "$date 第$firstPeriod–${lastPeriod}节 ${room.orEmpty()}"
+private fun LessonSlot.description() = "$date 第$firstPeriod–${lastPeriod}节 ${campus?.label() ?: "跟随课表"} ${room.orEmpty()}"
 
 @Composable
 internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult?,
@@ -42,7 +42,6 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
         }
     }
     val days = "一二三四五六日"
-    val limit = week.periods.size
     val all = 1..week.term.weekCount
     val seed = Meeting(DayOfWeek.MONDAY, 1, 2, setOf(week.week))
     when (page) {
@@ -56,7 +55,7 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                         Text(draft.name, style = MaterialTheme.typography.titleMedium)
                         draft.teacher?.let { Text(it) }
                         draft.meetings.forEach { m ->
-                            Text("周${days[m.day.value-1]} 第${m.firstPeriod}–${m.lastPeriod}节 ${m.room.orEmpty()} · ${m.weeks.sorted().joinToString(",")}周")
+                            Text("周${days[m.day.value-1]} 第${m.firstPeriod}–${m.lastPeriod}节 ${(m.campus ?: week.campus).label()} ${m.room.orEmpty()} · ${m.weeks.sorted().joinToString(",")}周")
                         }
                         Row {
                             TextButton({ open(Editor.Form(course)) }) { Text("编辑") }
@@ -98,6 +97,9 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                                 d.year, d.monthValue - 1, d.dayOfMonth).show()
                         }) { Text("${slot.date} · 修改日期") }
                         Text(week.term.weekOn(slot.date)?.let { "第${it}周 周${days[slot.date.dayOfWeek.value-1]}" } ?: "日期超出学期")
+                        val limit = CampusChoice(slot.campus, week.campus, slot.date, slot.firstPeriod, slot.lastPeriod) {
+                            slot = slot.copy(campus = it)
+                        }
                         SlotFields(slot.firstPeriod, slot.lastPeriod, slot.room, limit) { a, b, room ->
                             slot = slot.copy(firstPeriod = a, lastPeriod = b, room = room)
                         }
@@ -125,6 +127,11 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                             HorizontalDivider()
                             Text("时段 ${i+1}", style = MaterialTheme.typography.titleMedium)
                             ChoiceRow(days.map { "周$it" }, m.day.value) { update(m.copy(day = DayOfWeek.of(it))) }
+                            val sample = m.weeks.firstOrNull { it == week.week } ?: m.weeks.minOrNull() ?: week.week
+                            val date = week.term.firstMonday.plusWeeks(sample - 1L).with(m.day)
+                            val limit = CampusChoice(m.campus, week.campus, date, m.firstPeriod, m.lastPeriod) {
+                                update(m.copy(campus = it))
+                            }
                             SlotFields(m.firstPeriod, m.lastPeriod, m.room, limit) { a, b, room ->
                                 update(m.copy(firstPeriod = a, lastPeriod = b, room = room))
                             }
@@ -183,4 +190,23 @@ private fun SlotFields(first: Int, last: Int, room: String?, limit: Int, change:
     Text("结束 · 第 $last 节")
     ChoiceRow(labels, last) { change(minOf(it, first), it, room.orEmpty()) }
     OutlinedTextField(room.orEmpty(), { change(first, last, it) }, label = { Text("教室") }, singleLine = true)
+}
+
+
+@Composable
+private fun CampusChoice(selected: Campus?, default: Campus, date: LocalDate, first: Int, last: Int,
+                         select: (Campus?) -> Unit): Int {
+    Text("上课校区")
+    Column {
+        FilterChip(selected == null, { select(null) }, { Text("跟随课表（${default.label()}）") })
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Campus.entries.forEach { campus ->
+                FilterChip(campus == selected, { select(campus) }, { Text(campus.label()) })
+            }
+        }
+    }
+    val periods = (selected ?: default).scheduleOn(date).periods
+    if (last > periods.size) Text("该校区仅有 ${periods.size} 节，请重新选择结束节次", color = MaterialTheme.colorScheme.error)
+    else Text("$date · ${periods[first-1].start}–${periods[last-1].end}", style = MaterialTheme.typography.bodySmall)
+    return periods.size
 }

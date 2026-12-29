@@ -51,7 +51,7 @@ internal fun WeekSchedule.placeholders(): List<Lesson> {
                 it.occurrenceId == course.keyFor(w, m)
             } }) return@mapNotNull null
             Lesson("inactive:${course.id}:${m.day}:${m.firstPeriod}", course.id, course.details.name,
-                date, m.firstPeriod, m.lastPeriod, m.room, course.details.teacher)
+                date, m.firstPeriod, m.lastPeriod, m.room, course.details.teacher, m.campus)
         }
     }.distinct()
 }

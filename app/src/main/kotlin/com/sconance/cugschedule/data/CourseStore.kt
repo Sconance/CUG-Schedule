@@ -61,7 +61,8 @@ class LocalCourseStore(private val directory: File, private val showSamples: Boo
                 val m = slots.getJSONObject(j)
                 val weeks = m.getJSONArray("weeks")
                 Meeting(DayOfWeek.of(m.getInt("day")), m.getInt("first"), m.getInt("last"),
-                    List(weeks.length()) { weeks.getInt(it) }.toSet(), m.optString("room").ifBlank { null })
+                    List(weeks.length()) { weeks.getInt(it) }.toSet(), m.optString("room").ifBlank { null },
+                    m.optString("campus").takeIf { it.isNotEmpty() }?.let(Campus::valueOf))
             }
             val changes = if (row.has("changes")) row.getJSONArray("changes") else JSONArray()
             val exceptions = List(changes.length()) { j ->
@@ -69,7 +70,8 @@ class LocalCourseStore(private val directory: File, private val showSamples: Boo
                 val week = if (c.has("week")) c.getInt("week") else null
                 val target = if (c.has("date")) LessonSlot(
                     LocalDate.parse(c.getString("date")), c.getInt("first"), c.getInt("last"),
-                    c.optString("room").ifBlank { null }
+                    c.optString("room").ifBlank { null },
+                    c.optString("campus").takeIf { it.isNotEmpty() }?.let(Campus::valueOf)
                 ) else null
                 LessonChange(c.getString("occurrence"), week, target)
             }
@@ -85,7 +87,7 @@ class LocalCourseStore(private val directory: File, private val showSamples: Boo
             val slots = JSONArray()
             for (m in details.meetings) {
                 slots.put(JSONObject().put("day", m.day.value).put("first", m.firstPeriod)
-                    .put("last", m.lastPeriod).put("weeks", JSONArray(m.weeks)).put("room", m.room))
+                    .put("last", m.lastPeriod).put("weeks", JSONArray(m.weeks)).put("room", m.room).put("campus", m.campus?.name))
             }
             val exceptions = JSONArray()
             for (change in changes) {
@@ -93,7 +95,7 @@ class LocalCourseStore(private val directory: File, private val showSamples: Boo
                 change.originalWeek?.let { item.put("week", it) }
                 change.target?.let { slot ->
                     item.put("date", slot.date.toString()).put("first", slot.firstPeriod)
-                        .put("last", slot.lastPeriod).put("room", slot.room)
+                        .put("last", slot.lastPeriod).put("room", slot.room).put("campus", slot.campus?.name)
                 }
                 exceptions.put(item)
             }

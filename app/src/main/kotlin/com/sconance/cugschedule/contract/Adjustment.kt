@@ -6,10 +6,11 @@ data class LessonSlot(
     val date: LocalDate,
     val firstPeriod: Int,
     val lastPeriod: Int,
-    val room: String? = null
+    val room: String? = null,
+    val campus: Campus? = null
 )
 
-fun Lesson.slot() = LessonSlot(date, firstPeriod, lastPeriod, room)
+fun Lesson.slot() = LessonSlot(date, firstPeriod, lastPeriod, room, campus)
 
 enum class ChangeKind { MOVED, CANCELLED, EXTRA }
 
@@ -42,7 +43,7 @@ fun Course.regularLessons(term: Term, week: Int): List<Lesson> {
         val date = monday.with(m.day)
         if (week !in m.weeks || date < term.startsOn) return@mapNotNull null
         Lesson(keyFor(week, m), id, details.name, date,
-            m.firstPeriod, m.lastPeriod, m.room, details.teacher)
+            m.firstPeriod, m.lastPeriod, m.room, details.teacher, m.campus)
     }
 }
 
@@ -51,4 +52,18 @@ fun Course.records(term: Term): List<ChangeRecord> = changes.map { change ->
         regularLessons(term, week).find { it.occurrenceId == change.occurrenceId }
     }
     ChangeRecord(this, change, original)
+}
+
+
+fun LessonSlot.time(default: Campus): ClassTime? {
+    val periods = (campus ?: default).scheduleOn(date).periods
+    if (firstPeriod !in 1..lastPeriod || lastPeriod > periods.size) return null
+    return ClassTime(periods[firstPeriod - 1].start, periods[lastPeriod - 1].end)
+}
+
+internal fun LessonSlot.overlaps(other: LessonSlot, default: Campus): Boolean {
+    if (date != other.date) return false
+    val a = time(default) ?: return false
+    val b = other.time(default) ?: return false
+    return a.start < b.end && b.start < a.end
 }

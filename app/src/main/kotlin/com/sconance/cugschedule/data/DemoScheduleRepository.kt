@@ -147,15 +147,14 @@ class DemoScheduleRepository(
                     return TableResult.Failed(TableIssue.INVALID_WEEKS)
                 val base = old.term.copy(startDate = edit.start, weekCount = edit.weeks, calibratedMonday = null)
                 val term = edit.currentWeek?.let { base.calibrate(edit.today, it) } ?: base
-                val limit = edit.campus.scheduleOn(term.firstMonday).periods.size
                 for (course in courseStore.read(old.term)) {
-                    if (course.details.meetings.any { it.lastPeriod > limit })
+                    if (course.details.meetings.any { it.lastPeriod > (it.campus ?: edit.campus).scheduleOn(term.firstMonday).periods.size })
                         return TableResult.Failed(TableIssue.PERIOD_LIMIT)
                     if (course.details.validate(term, edit.campus) != null)
                         return TableResult.Failed(TableIssue.OUTSIDE_TERM)
                     if (course.changes.mapNotNull { it.target }.any {
-                            term.weekOn(it.date) == null || it.lastPeriod > limit
-                        } || course.hasConflict(term)) return TableResult.Failed(TableIssue.ADJUSTMENT)
+                            term.weekOn(it.date) == null || it.time(edit.campus) == null
+                        } || course.hasConflict(term, edit.campus)) return TableResult.Failed(TableIssue.ADJUSTMENT)
                 }
                 val updated = old.copy(term = term, campus = edit.campus)
                 publish(TimetableCatalog(tables.map { if (it.id == old.id) updated else it },

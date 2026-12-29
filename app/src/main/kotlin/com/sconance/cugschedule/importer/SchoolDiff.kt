@@ -31,7 +31,7 @@ internal fun compareSchool(table: Timetable, baseline: List<Course>, rows: List<
     for ((name, entries) in incoming) {
         val previous = tracked[name].orEmpty()
         if (previous.isEmpty() && name !in legacy) continue
-        val drafts = entries.asDrafts(term)
+        val drafts = entries.asDrafts(term, table.campus)
         if (previous.isEmpty()) {
             if (complete) drafts.forEach { draft ->
                 legacy[name]?.singleOrNull { it.details.sameSchedule(draft) }?.let { diff.linkable.add(it) }
@@ -55,7 +55,7 @@ internal fun compareSchool(table: Timetable, baseline: List<Course>, rows: List<
         for (row in entries) {
             val slot = row.slot
             fun check(other: ImportedLesson, existing: Boolean) {
-                if (other.slot.firstPeriod > slot.lastPeriod || other.slot.lastPeriod < slot.firstPeriod) return
+                if (!slot.overlaps(other.slot, table.campus)) return
                 if (--budget < 0) throw ImportError("冲突过多，请检查课表")
                 conflicts.add(ImportConflict(row, other, existing))
             }

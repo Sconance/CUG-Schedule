@@ -15,7 +15,7 @@ internal fun buildPreview(
     val valid = parsed.lessons.mapNotNull {
         val s = it.slot
         if (it.name.isBlank() || term.weekOn(s.date) == null ||
-            s.firstPeriod !in 1..s.lastPeriod || s.lastPeriod > table.campus.scheduleOn(s.date).periods.size) {
+            s.firstPeriod !in 1..s.lastPeriod || s.lastPeriod > (s.campus ?: table.campus).scheduleOn(s.date).periods.size) {
             warnings.add("${it.name} ${s.date} 课程名、日期或节次无效")
             null
         } else ImportedLesson(it.name.trim(), it.teacher?.trim()?.ifBlank { null },
@@ -48,7 +48,7 @@ internal fun buildPreview(
         }
         val slot = row.slot
         for ((other, existing) in occupied[slot.date].orEmpty()) {
-            if (slot.firstPeriod <= other.slot.lastPeriod && other.slot.firstPeriod <= slot.lastPeriod) {
+            if (slot.overlaps(other.slot, table.campus)) {
                 if (conflicts.size >= MAX_ROWS) throw ImportError("冲突过多，请检查课表或拆分文件")
                 conflicts.add(ImportConflict(row, other, existing))
             }

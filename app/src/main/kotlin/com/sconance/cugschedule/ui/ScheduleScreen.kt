@@ -141,12 +141,15 @@ private fun WeekGrid(week: WeekSchedule, today: LocalDate, options: DisplayOptio
             }
         }
         if (grid.fallback.isNotEmpty()) ExamStrip(grid.fallback, manage)
+        if (week.extended || visible.any { it.campus != null && it.campus != week.campus })
+            Text("左侧为${week.campus.label()}作息，跨校区课程以卡片时间为准" + if (week.extended) "，11–12 节为未来城" else "",
+                Modifier.padding(horizontal = 6.dp), fontSize = 12.sp)
         if (week.isMixed) Text("本周作息切换 · 左侧为周${days[axis.dayOfWeek.value - 1]}时间，点日期切换",
             Modifier.padding(6.dp), fontSize = 12.sp)
         Box(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
                 Column(Modifier.width(side), horizontalAlignment = Alignment.CenterHorizontally) {
-                    week.periodsOn(axis).forEachIndexed { index, period ->
+                    week.gridPeriods(axis).forEachIndexed { index, period ->
                         if (grid.gap(index)) GapLabel(index, week.periods.size, slot)
                         Column(Modifier.height(slot), verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally) {
@@ -164,7 +167,8 @@ private fun WeekGrid(week: WeekSchedule, today: LocalDate, options: DisplayOptio
                         week.periods.indices.forEach { index ->
                             Box(Modifier.offset(y = slot * grid.top(index)).fillMaxWidth().height(slot)
                                 .clickable(onClickLabel = "添加周${days[date.dayOfWeek.value-1]}第${index+1}节课程") {
-                                    open(Editor.Form(null, Meeting(date.dayOfWeek, index+1, index+1, setOf(week.week))))
+                                    open(Editor.Form(null, Meeting(date.dayOfWeek, index+1, index+1, setOf(week.week),
+                                        campus = Campus.FUTURE_CITY.takeIf { week.extended && index >= 10 })))
                                 })
                         }
                         val groups = remember(date, visible) { lessonGroups(visible.filter { it.date == date }) }
@@ -188,7 +192,8 @@ private fun WeekGrid(week: WeekSchedule, today: LocalDate, options: DisplayOptio
                                     }
                                 ).padding(horizontal = 3.dp, vertical = 4.dp)) {
                                 val title = (if (ghost) "非本周\n" else "") +
-                                    (if (group.size > 1) "${group.size}门重叠\n" else "") + options.label(first)
+                                    (if (group.size > 1) "${group.size}门重叠\n" else "") +
+                                    (first.campus?.takeIf { it != week.campus }?.let { "${it.label()}\n" } ?: "") + options.label(first)
                                 Text(title, Modifier.weight(1f, fill = false), color = ink,
                                     fontSize = options.font.sp, lineHeight = (options.font + 3).sp,
                                     fontWeight = FontWeight.Medium, overflow = TextOverflow.Ellipsis)
@@ -239,6 +244,7 @@ private fun WeekGrid(week: WeekSchedule, today: LocalDate, options: DisplayOptio
                     if (lesson in inactive) Text("非本周 · 周${days[lesson.date.dayOfWeek.value - 1]} 第${lesson.firstPeriod}–${lesson.lastPeriod}节")
                     else Text("${lesson.date}  第${lesson.firstPeriod}–${lesson.lastPeriod}节")
                     if (lesson !in inactive) week.timeOf(lesson)?.let { Text("${it.start} – ${it.end}") }
+                    Text("校区  " + (lesson.campus ?: week.campus).label())
                     lesson.room?.let { Text("教室  $it") }
                     lesson.teacher?.let { Text("教师  $it") }
                     week.courses.find { it.id == lesson.courseId }?.let { course ->

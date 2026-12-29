@@ -18,7 +18,8 @@ data class Meeting(
     val firstPeriod: Int,
     val lastPeriod: Int,
     val weeks: Set<Int>,
-    val room: String? = null
+    val room: String? = null,
+    val campus: Campus? = null
 )
 
 data class CourseDraft(
@@ -53,4 +54,15 @@ sealed interface CourseResult {
     data object Saving : CourseResult
     data class Saved(val id: String) : CourseResult
     data class Failed(val issue: CourseIssue, val meetingIndex: Int? = null) : CourseResult
+}
+
+
+internal fun Meeting.overlaps(other: Meeting, term: Term, default: Campus): Boolean {
+    if (day != other.day) return false
+    return weeks.any { w ->
+        if (w !in other.weeks) return@any false
+        val date = term.firstMonday.plusWeeks(w - 1L).with(day)
+        LessonSlot(date, firstPeriod, lastPeriod, room, campus).overlaps(
+            LessonSlot(date, other.firstPeriod, other.lastPeriod, other.room, other.campus), default)
+    }
 }

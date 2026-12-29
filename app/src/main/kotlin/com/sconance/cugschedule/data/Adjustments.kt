@@ -10,16 +10,16 @@ internal fun Course.lessons(term: Term, week: Int): List<Lesson> {
         val slot = change.target ?: return@mapNotNull null
         if (term.weekOn(slot.date) != week) return@mapNotNull null
         Lesson(change.occurrenceId, id, details.name, slot.date, slot.firstPeriod,
-            slot.lastPeriod, slot.room, details.teacher)
+            slot.lastPeriod, slot.room, details.teacher, slot.campus)
     }
     return regular + incoming
 }
 
-internal fun Course.hasConflict(term: Term): Boolean {
-    val weeks = changes.mapNotNull { it.target?.let { slot -> term.weekOn(slot.date) } }.toSet()
+internal fun Course.hasConflict(term: Term, campus: Campus): Boolean {
+    val weeks = changes.mapNotNull { it.target?.let { slot -> term.weekOn(slot.date) } }.toMutableSet()
     return weeks.any { week ->
         lessons(term, week).groupBy { it.date }.values.any { day ->
-            day.sortedBy { it.firstPeriod }.zipWithNext().any { (a, b) -> a.lastPeriod >= b.firstPeriod }
+            day.mapNotNull { it.slot().time(campus) }.sortedBy { it.start }.zipWithNext().any { (a, b) -> a.end > b.start }
         }
     }
 }
@@ -44,7 +44,7 @@ internal fun MutableList<Course>.adjust(
         }
         if (target != null) {
             if (term.weekOn(target.date) == null) return CourseResult.Failed(CourseIssue.OUTSIDE_TERM)
-            val limit = campus.scheduleOn(target.date).periods.size
+            val limit = (target.campus ?: campus).scheduleOn(target.date).periods.size
             if (target.firstPeriod !in 1..limit || target.lastPeriod !in target.firstPeriod..limit)
                 return CourseResult.Failed(CourseIssue.PERIODS)
         }
@@ -68,7 +68,7 @@ internal fun MutableList<Course>.adjust(
         }
     }
     val updated = course.copy(changes = next)
-    if (updated.hasConflict(term)) return CourseResult.Failed(CourseIssue.OVERLAP)
+    if (updated.hasConflict(term, campus)) return CourseResult.Failed(CourseIssue.OVERLAP)
     this[index] = updated
     return CourseResult.Saved(course.id)
 }
