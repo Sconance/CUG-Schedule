@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.sp
 import com.sconance.cugschedule.contract.*
 import com.sconance.cugschedule.presentation.*
 import java.time.LocalDate
+import com.sconance.cugschedule.importer.Exam
 
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
@@ -32,7 +33,8 @@ private const val days = "一二三四五六日"
 
 @Composable
 fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
-                   examStrip: @Composable (WeekSchedule) -> Unit = {},
+                   exams: (WeekSchedule) -> List<Exam> = { emptyList() },
+                   manageExams: () -> Unit = {},
                    imports: @Composable (() -> Unit) -> Unit = {}) {
     val context = LocalContext.current
     val prefs = remember(state.activeTableId) {
@@ -75,7 +77,6 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
                     }
                 }
             }
-            (state.content as? WeekContent.Ready)?.let { examStrip(it.schedule) }
             when (val content = state.content) {
                 WeekContent.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 WeekContent.NoTerms -> Text("尚未添加学期")
@@ -86,7 +87,7 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
                         if (kotlin.math.abs(dx) > 56.dp.toPx()) move(if (dx < 0) 1 else -1)
                     }) { _, amount -> dx += amount }
                 }) {
-                    key(content.schedule) { WeekGrid(content.schedule, state.today, options) }
+                    key(content.schedule) { WeekGrid(content.schedule, state.today, options, exams(content.schedule), manageExams) }
                 }
             }
         }
@@ -94,8 +95,10 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
 }
 
 @Composable
-private fun WeekGrid(week: WeekSchedule, today: LocalDate, options: DisplayOptions) {
+private fun WeekGrid(week: WeekSchedule, today: LocalDate, options: DisplayOptions, exams: List<Exam>, manage: () -> Unit) {
     val dates = options.dates(week)
+    val grid = remember(exams, dates) { ExamGrid(week, exams, dates) }
+    var selectedExams by remember { mutableStateOf<List<Exam>>(emptyList()) }
     val inactive = remember(options.inactive) { if (options.inactive) week.placeholders() else emptyList() }
     val visible = remember(options.inactive, options.weekends) {
         (week.lessons + inactive).filter { it.date in dates }
@@ -121,12 +124,14 @@ private fun WeekGrid(week: WeekSchedule, today: LocalDate, options: DisplayOptio
                 }
             }
         }
+        if (grid.fallback.isNotEmpty()) ExamStrip(grid.fallback, manage)
         if (week.isMixed) Text("本周作息切换 · 左侧为周${days[axis.dayOfWeek.value - 1]}时间，点日期切换",
             Modifier.padding(6.dp), fontSize = 12.sp)
         Box(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
                 Column(Modifier.width(side), horizontalAlignment = Alignment.CenterHorizontally) {
-                    week.periodsOn(axis).forEach { period ->
+                    week.periodsOn(axis).forEachIndexed { index, period ->
+                        if (grid.gap(index)) GapLabel(index, week.periods.size, slot)
                         Column(Modifier.height(slot), verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(period.number.toString(), fontWeight = FontWeight.Medium)
@@ -134,19 +139,23 @@ private fun WeekGrid(week: WeekSchedule, today: LocalDate, options: DisplayOptio
                                 Text(time.toString(), fontSize = 10.sp, lineHeight = 14.sp, color = Color(0xFF536078))
                         }
                     }
+                    if (grid.gap(week.periods.size)) GapLabel(week.periods.size, week.periods.size, slot)
                 }
                 dates.forEach { date ->
-                    Box(Modifier.weight(1f).height(slot * week.periods.size)
+                    val blocks = grid.blocks.filter { it.item.date == date }
+                    Box(Modifier.weight(1f).height(slot * grid.height)
                         .background(if (date == axis) Color.White.copy(alpha = .22f) else Color.Transparent)) {
                         val groups = remember(date, visible) { lessonGroups(visible.filter { it.date == date }) }
                         groups.forEach { group ->
                             val first = group.first()
-                            val span = group.maxOf { it.lastPeriod } - first.firstPeriod + 1
+                            val top = grid.top(first.firstPeriod - 1)
+                            val bottom = grid.top(group.maxOf { it.lastPeriod } - 1) + 1
+                            val overlap = blocks.any { it.overlaps(top, bottom) }
                             val ghost = first in inactive
                             val color = if (ghost) Color(0xFFD3D8E0) else options.color(first.courseId, first.name)
                             val ink = if (color.luminance() > .18f) Color.Black else Color.White
-                            Column(Modifier.offset(y = slot * (first.firstPeriod - 1)).fillMaxWidth()
-                                .height(slot * span).padding(1.dp).background(color, RoundedCornerShape(7.dp))
+                            Column(Modifier.offset(y = slot * top).fillMaxWidth(if (overlap) .4f else 1f)
+                                .height(slot * (bottom - top)).padding(1.dp).background(color, RoundedCornerShape(7.dp))
                                 .clickable { selected = group }.padding(horizontal = 3.dp, vertical = 4.dp)) {
                                 val title = (if (ghost) "非本周\n" else "") +
                                     (if (group.size > 1) "${group.size}门重叠\n" else "") + options.label(first)
@@ -159,16 +168,42 @@ private fun WeekGrid(week: WeekSchedule, today: LocalDate, options: DisplayOptio
                                 }
                             }
                         }
+                        blocks.forEach { block ->
+                            val same = blocks.filter { it.overlaps(block.top, block.bottom) }
+                            val alongside = groups.any { group ->
+                                block.overlaps(grid.top(group.first().firstPeriod - 1),
+                                    grid.top(group.maxOf { it.lastPeriod } - 1) + 1)
+                            }
+                            ExamCard(block, options, same.size, Modifier.align(Alignment.TopEnd)
+                                .offset(y = slot * block.top).fillMaxWidth(if (alongside) .6f else 1f)
+                                .height(slot * (block.bottom - block.top))) {
+                                selectedExams = same.map { it.item.exam }
+                                selected = groups.filter { group ->
+                                    block.overlaps(grid.top(group.first().firstPeriod - 1),
+                                        grid.top(group.maxOf { it.lastPeriod } - 1) + 1)
+                                }.flatten()
+                            }
+                        }
                     }
                 }
             }
-            if (visible.isEmpty()) Text(if (week.lessons.isEmpty()) "本周无课" else "周末课程已隐藏", Modifier.align(Alignment.Center))
+            if (visible.isEmpty() && exams.isEmpty()) Text(if (week.lessons.isEmpty()) "本周无课" else "周末课程已隐藏", Modifier.align(Alignment.Center))
         }
     }
-    if (selected.isNotEmpty()) AlertDialog(onDismissRequest = { selected = emptyList() },
-        confirmButton = { TextButton({ selected = emptyList() }) { Text("关闭") } },
-        title = { Text("课程详情") }, text = {
+    fun dismiss() { selected = emptyList(); selectedExams = emptyList() }
+    if (selected.isNotEmpty() || selectedExams.isNotEmpty()) AlertDialog(onDismissRequest = ::dismiss,
+        confirmButton = { TextButton(::dismiss) { Text("关闭") } },
+        title = { Text(if (selectedExams.isEmpty()) "课程详情" else "考试详情") }, text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                selectedExams.forEach { exam ->
+                    Text(exam.name, color = Color(0xFFB83218), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text(exam.time)
+                    Text("考场  " + listOf("cdxqmc", "cdmc").joinToString(" ") { exam.fields[it].orEmpty() })
+                    Text("座号  " + exam.fields["zwh"].orEmpty().ifBlank { "待定" })
+                    listOf("ksfs", "ksbz").forEach { key -> exam.fields[key]?.takeIf { it.isNotBlank() }?.let { Text(it) } }
+                    Spacer(Modifier.height(12.dp))
+                }
+                if (selectedExams.isNotEmpty() && selected.isNotEmpty()) Text("同一时段的课程")
                 selected.forEach { lesson ->
                     Text(lesson.name, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     if (lesson in inactive) Text("非本周 · 周${days[lesson.date.dayOfWeek.value - 1]} 第${lesson.firstPeriod}–${lesson.lastPeriod}节")
@@ -191,4 +226,30 @@ internal fun lessonGroups(day: List<Lesson>): List<List<Lesson>> {
         end = maxOf(end, lesson.lastPeriod)
     }
     return groups
+}
+
+
+@Composable
+private fun GapLabel(index: Int, count: Int, height: androidx.compose.ui.unit.Dp) {
+    Box(Modifier.height(height), contentAlignment = Alignment.Center) {
+        Text(when (index) { 0 -> "早间"; 4 -> "午间"; 8 -> "傍晚"; count -> "晚间"; else -> "课间" },
+            color = Color(0xFF536078), fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun ExamCard(block: ExamBlock, options: DisplayOptions, count: Int, modifier: Modifier, open: () -> Unit) {
+    val item = block.item
+    val exam = item.exam
+    Column(modifier.padding(1.dp).background(Color(0xFFC33819), RoundedCornerShape(7.dp))
+        .clickable(onClick = open).padding(horizontal = 2.dp, vertical = 3.dp)) {
+        Text(if (count > 1) "${count}考" else "考试", color = Color(0xFFFFE5AB), fontSize = 10.sp,
+            fontWeight = FontWeight.Bold, lineHeight = 13.sp, maxLines = 1)
+        val room = exam.fields["cdmc"].orEmpty()
+        Text(exam.name + if (options.room && room.isNotBlank()) "\n@$room" else "",
+            Modifier.weight(1f, fill = false), color = Color.White, fontSize = options.font.sp,
+            fontWeight = FontWeight.Medium, lineHeight = (options.font + 3).sp, overflow = TextOverflow.Ellipsis)
+        if (options.time) Text("${item.start}\n${item.end}", color = Color.White,
+            fontSize = 10.sp, lineHeight = 12.sp, maxLines = 2)
+    }
 }

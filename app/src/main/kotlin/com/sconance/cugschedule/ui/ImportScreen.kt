@@ -97,12 +97,9 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit) {
                 }
             }
         }
-        else -> ScheduleScreen(state, send, examStrip = { week ->
-            val rows = remember(lists, week) {
-                lists.getOrNull().orEmpty().forWeek(week.term.timetableId, week.monday)
-            }
-            if (rows.isNotEmpty()) ExamStrip(rows) { exams = true }
-        }) { dismiss ->
+        else -> ScheduleScreen(state, send, exams = { week ->
+            lists.getOrNull().orEmpty().forWeek(week.term.timetableId, week.monday)
+        }, manageExams = { exams = true }) { dismiss ->
             Column {
                 DropdownMenuItem({ Text("课表设置与切换") }, { dismiss(); openSettings() }, enabled = active != null)
                 DropdownMenuItem({ Text("考试安排") }, { dismiss(); exams = true }, enabled = active != null)

@@ -40,7 +40,7 @@ internal val examScript = """
 })(document,0)
 """
 
-internal data class Exam(val fields: Map<String, String>) {
+data class Exam(val fields: Map<String, String>) {
     val name get() = fields.getValue("kcmc")
     val time get() = fields.getValue("kssj")
     val term get() = "${fields["xnmc"]} 学年第 ${fields["xqmmc"]} 学期"
