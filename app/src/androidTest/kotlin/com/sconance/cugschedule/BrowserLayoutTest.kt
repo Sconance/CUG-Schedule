@@ -60,6 +60,15 @@ class BrowserLayoutTest {
             js("document.querySelector('input').value='kept'")
             scenario.onActivity { web.fitPage(PageLayout.AUTO) }
             expect("visualViewport.width + 3 >= document.querySelector('table').getBoundingClientRect().right")
+            // Wait for the second viewport pass to reach the native WebView before zooming.
+            expect("document.querySelector('meta').content.startsWith('width=1320,')")
+            val drawn = CountDownLatch(1)
+            scenario.onActivity {
+                web.postVisualStateCallback(1L, object : WebView.VisualStateCallback() {
+                    override fun onComplete(requestId: Long) { drawn.countDown() }
+                })
+            }
+            assertTrue(drawn.await(5, TimeUnit.SECONDS))
             scenario.onActivity { web.zoomBy(1.6f) }
             expect("visualViewport.width < 1100")
             scenario.onActivity { web.fitPage(PageLayout.AUTO) }

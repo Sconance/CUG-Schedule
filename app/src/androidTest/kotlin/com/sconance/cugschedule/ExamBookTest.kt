@@ -11,6 +11,29 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ExamBookTest {
+    @Test fun manualEntryRescheduleAndRemoveLastExam() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val book = ExamBook(context)
+        val id = UUID.randomUUID().toString()
+        val table = ExamTable("测试手动", emptyList(), setOf(id))
+        val monday = LocalDate.of(2026, 9, 7)
+        val exam = Exam(examFields.keys.associateWith { if (it == "kssj") "2026-09-08(10:15-11:50)" else "示例" })
+        fun read() = book.read(emptyList()).single { it.id == table.id }
+        try {
+            book.save(table.changeExam(null, exam))
+            assertEquals(listOf(exam), listOf(read()).forWeek(id, monday))
+            assertTrue(runCatching { read().changeExam(null, exam) }.isFailure)
+            val moved = Exam(exam.fields + mapOf("kssj" to "2026-09-15(14:00-15:20)", "zwh" to "03"))
+            book.save(read().changeExam(exam, moved))
+            assertTrue(listOf(read()).forWeek(id, monday).isEmpty())
+            assertEquals(moved, listOf(read()).forWeek(id, monday.plusWeeks(1)).single())
+            book.save(read().changeExam(moved, null))
+            assertEquals(table, read())
+            book.save(read().changeExam(null, exam))
+            assertEquals(exam, read().rows.single())
+        } finally { book.remove(table.id) }
+    }
+
     @Test fun migrationBindingAndRemoval() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val monday = LocalDate.of(2026, 9, 7)

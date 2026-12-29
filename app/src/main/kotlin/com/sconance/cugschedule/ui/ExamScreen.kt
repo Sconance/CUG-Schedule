@@ -26,6 +26,24 @@ internal fun ExamScreen(active: Timetable, tables: List<Timetable>, entries: Lis
     var browser by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var manual by remember { mutableStateOf(false) }
+    var original by remember { mutableStateOf<Exam?>(null) }
+    var removing by remember { mutableStateOf<Exam?>(null) }
+    if (manual) {
+        ExamEditor(active, entries, current, original, { manual = false }) {
+            save(it)
+            selected = it.id
+            manual = false
+        }
+        return
+    }
+    removing?.let { exam ->
+        if (current != null) AlertDialog(onDismissRequest = { removing = null },
+            title = { Text("删除这场考试？") },
+            text = { Text("「${exam.name}」\n${exam.time}\n将从「${current.name}」及其关联课表中移除，保留考试表和其他考试。") },
+            confirmButton = { TextButton({ save(current.changeExam(exam, null)); removing = null }) { Text("确认删除") } },
+            dismissButton = { TextButton({ removing = null }) { Text("取消") } })
+    }
     val rows = preview ?: current?.rows.orEmpty()
     val back = { if (preview != null) preview = null else close() }
     BackHandler { back() }
@@ -62,7 +80,7 @@ internal fun ExamScreen(active: Timetable, tables: List<Timetable>, entries: Lis
         }
         if (rows.isNotEmpty()) Text("${rows.first().term} · ${rows.size} 场 · 点按查看详情")
         if (preview != null) Text("请核对学期并确认未筛选课程。下一步选择保存位置。")
-        else if (rows.isEmpty()) Text("请从信息门户进入教务管理，打开「考试信息查询」，查询全部考试后导入。")
+        else if (rows.isEmpty()) Text("暂无考试。可以手动添加，也可以从教务导入。")
         key(current?.id, preview) {
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(vertical = 12.dp)) {
@@ -75,6 +93,10 @@ internal fun ExamScreen(active: Timetable, tables: List<Timetable>, entries: Lis
                             Text(listOf("cdxqmc", "cdmc").mapNotNull { exam.fields[it] }
                                 .filter { it.isNotBlank() }.joinToString(" · ") +
                                 "  座号 " + exam.fields.getValue("zwh").ifBlank { "待定" })
+                            if (preview == null) Row {
+                                TextButton({ original = exam; manual = true }) { Text("编辑") }
+                                TextButton({ removing = exam }) { Text("删除本场", color = MaterialTheme.colorScheme.error) }
+                            }
                             if (expanded) {
                                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                                 examFields.forEach { (key, title) ->
@@ -86,6 +108,9 @@ internal fun ExamScreen(active: Timetable, tables: List<Timetable>, entries: Lis
                     }
                 }
             }
+        }
+        if (preview == null) OutlinedButton({ original = null; manual = true }, Modifier.fillMaxWidth()) {
+            Text("＋ 手动添加考试")
         }
         Button({ if (preview == null) browser = true else editing = true }, Modifier.fillMaxWidth()) {
             Text(if (preview == null) "从教务导入考试" else "选择考试表和课表")

@@ -34,18 +34,32 @@ internal class ExamBook(private val context: Context) {
         return prefs.all.filterKeys { it.startsWith("list:") }.map { (key, raw) ->
             val obj = JSONObject(raw as String)
             val ids = obj.getJSONArray("targets")
-            ExamTable(obj.getString("name"), parseExams(obj.getString("data")),
+            ExamTable(obj.getString("name"), if (obj.has("data")) parseExams(obj.getString("data")) else emptyList(),
                 List(ids.length()) { ids.getString(it) }.toSet(), key.removePrefix("list:"))
         }.sortedBy { it.name }
     }
 
     private fun encode(entry: ExamTable) = JSONObject().put("name", entry.name)
-        .put("targets", JSONArray(entry.targets)).put("data", encodeExams(entry.rows)).toString()
+        .put("targets", JSONArray(entry.targets)).put("data", entry.rows.takeIf { it.isNotEmpty() }?.let(::encodeExams)).toString()
 
     fun save(entry: ExamTable) {
-        require(entry.name.isNotBlank() && entry.rows.isNotEmpty())
+        require(entry.name.isNotBlank())
         prefs.edit().putString("list:${entry.id}", encode(entry)).apply()
     }
 
     fun remove(id: String) = prefs.edit().remove("list:$id").apply()
+}
+
+
+internal fun ExamTable.changeExam(original: Exam?, replacement: Exam?): ExamTable {
+    require(original != null || replacement != null)
+    require(original == null || original in rows)
+    val other = rows.filterNot { it == original }
+    if (replacement == null) return copy(rows = other)
+    require(replacement !in other) { "这场考试已经存在" }
+    require(other.all { it.term == replacement.term }) { "同一考试表只能包含一个学期" }
+    val updated = other + replacement
+    val json = encodeExams(updated)
+    require(json.length <= MAX_BYTES) { "考试表过大，请新建考试表" }
+    return copy(rows = parseExams(json))
 }
