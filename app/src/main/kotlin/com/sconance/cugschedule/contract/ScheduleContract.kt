@@ -49,6 +49,8 @@ data class WeekSchedule(
 }
 
 interface ScheduleRepository {
+    suspend fun previewImport(source: ScheduleSource, target: ImportTarget): ImportPreview
+    suspend fun confirmImport(plan: ImportPreview, includeConflicts: Boolean = false): String
     fun catalog(): TimetableCatalog
     suspend fun editTable(edit: TableEdit): TableResult
     suspend fun editCourse(termId: String, edit: CourseEdit): CourseResult

@@ -2,6 +2,8 @@ package com.sconance.cugschedule.data
 
 import com.sconance.cugschedule.contract.*
 import java.time.LocalDate
+import com.sconance.cugschedule.importer.buildPreview
+import kotlinx.coroutines.Dispatchers
 import java.util.UUID
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -44,6 +46,46 @@ class DemoScheduleRepository(
         val table = data.tables.first { it.id == term.timetableId && it.term.id == term.id }
         if (catalogSettings == null) termSettings?.save(term)
         publish(data.copy(tables = data.tables.map { if (it == table) it.copy(term = term) else it }))
+    }
+
+    override suspend fun previewImport(source: ScheduleSource, target: ImportTarget): ImportPreview {
+        val table = when (target) {
+            is ImportTarget.Existing -> data.tables.find { it.id == target.id }
+                ?: throw ImportError("目标课表不存在")
+            is ImportTarget.New -> {
+                val options = target.table
+                val name = options.name.trim()
+                if (name.isEmpty() || data.tables.any { it.name == name }) throw ImportError("课表名称为空或已存在")
+                if (options.weekCount <= 0) throw ImportError("总周数必须大于零")
+                Timetable(name, Term(UUID.randomUUID().toString(), options.startDate, options.weekCount), options.campus)
+            }
+        }
+        val baseline = if (target is ImportTarget.New) emptyList() else courseStore.read(table.term)
+        return withContext(Dispatchers.IO) {
+            buildPreview(table, target is ImportTarget.New, source.parse(table), baseline)
+        }
+    }
+
+    override suspend fun confirmImport(plan: ImportPreview, includeConflicts: Boolean): String = writes.withLock {
+        val table = plan.table
+        if (plan.isNew) {
+            if (data.tables.any { it.id == table.id || it.name == table.name })
+                throw ImportError("课表名称已使用，请重新预览")
+        } else if (table !in data.tables || courseStore.read(table.term) != plan.baseline) {
+            throw ImportError("目标课表已发生变化，请重新预览")
+        }
+        val additions = withContext(Dispatchers.Default) {
+            plan.courses(includeConflicts).map { draft ->
+                if (draft.validate(table.term, table.campus) != null) throw ImportError("排课不合法，请重新预览")
+                Course(UUID.randomUUID().toString(), draft)
+            }
+        }
+        if (additions.isEmpty()) throw ImportError("没有可写入的课程")
+        withContext(NonCancellable) {
+            courseStore.replace(table.term, plan.baseline + additions)
+            if (plan.isNew) publish(TimetableCatalog(data.tables + table, data.defaultId ?: table.id))
+        }
+        table.id
     }
 
     override suspend fun editTable(edit: TableEdit): TableResult = writes.withLock {

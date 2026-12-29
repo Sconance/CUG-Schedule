@@ -20,7 +20,7 @@ import com.sconance.cugschedule.data.LocalTermSettings
 import com.sconance.cugschedule.data.LocalCourseStore
 import com.sconance.cugschedule.data.LocalCatalogSettings
 import com.sconance.cugschedule.presentation.ScheduleViewModel
-import com.sconance.cugschedule.ui.ScheduleScreen
+import com.sconance.cugschedule.ui.ImportHost
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<ScheduleViewModel> {
@@ -62,7 +62,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val state by model.state.collectAsStateWithLifecycle()
-            MaterialTheme { ScheduleScreen(state, model::dispatch) }
+            MaterialTheme { ImportHost(state, model::dispatch) }
         }
     }
 }

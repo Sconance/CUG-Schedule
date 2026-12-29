@@ -19,7 +19,7 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit) {
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { Text("课表联调 · 模拟数据", style = MaterialTheme.typography.headlineSmall) }
+        item { Text(state.catalog.tables.find { it.id == state.activeTableId }?.name ?: "课程表", style = MaterialTheme.typography.headlineSmall) }
         state.term?.let { term ->
             item {
                 Text("第 ${state.week} 周 / 共 ${term.weekCount} 周")

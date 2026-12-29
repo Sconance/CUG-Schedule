@@ -1,0 +1,104 @@
+package com.sconance.cugschedule.importer
+
+import com.sconance.cugschedule.contract.*
+import org.json.JSONObject
+import java.time.DayOfWeek
+
+const val CUG_GRID = "https://jwgl.cug.edu.cn/jwglxt/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151&layout=default"
+const val CUG_PORTAL = "https://i.cug.edu.cn/"
+
+// Return only the visible timetable fields. Never read forms, headers or cookies.
+internal const val GRID_SCRIPT = """
+(function collect(doc, depth) {
+  if (!doc || depth > 3 || doc.location.origin !== 'https://jwgl.cug.edu.cn') return null;
+  const grid = Array.from(doc.querySelectorAll('table[id^="kbgrid_table"]')).find(t=>t.getClientRects().length);
+  if (!grid) {
+    for (const frame of doc.querySelectorAll('iframe')) {
+      if (!frame.getClientRects().length) continue;
+      try { const result = collect(frame.contentDocument, depth+1); if(result) return result; } catch(e) {}
+    }
+    return null;
+  }
+  const rows = [];
+  for (const b of grid.querySelectorAll('td[id] .timetable_con')) {
+    if (!b.getClientRects().length) continue;
+    const field = k => {
+      const s = Array.from(b.querySelectorAll('[title]')).find(e=>e.title.trim()===k);
+      return s && s.closest('p') ? s.closest('p').textContent.trim() : '';
+    };
+    const title = b.querySelector('.title');
+    const font = b.querySelector('.title font') || title || b;
+    const style = doc.defaultView.getComputedStyle(font);
+    rows.push({cell:b.closest('td').id, name:title?title.textContent.trim():'',
+      time:field('节/周'), teacher:field('教师'), room:field('上课地点'),
+      pending:style.color==='rgb(255, 0, 0)' || style.fontStyle==='italic'});
+  }
+  return {rows:rows, other:/其[它他]课程[：:]\s*\S/.test(grid.innerText)};
+})(document, 0)
+"""
+
+private val hours = Regex("""\((\d{1,2})(?:-(\d{1,2}))?节\)(.+)""")
+private val segment = Regex("""第?(\d{1,3})(?:-(\d{1,3}))?周?(?:\(([单双])周?\))?""")
+
+class CugSource(private val json: String) : ScheduleSource {
+    override fun parse(table: Timetable): ParsedSchedule {
+        if (json.length > MAX_BYTES) throw ImportError("课表过大")
+        val grid = JSONObject(json)
+        val rows = grid.getJSONArray("rows")
+        if (rows.length() == 0) throw ImportError("请查询目标学期并切换到表格视图")
+        val lessons = mutableListOf<ImportedLesson>()
+        var budget = 50000
+        val warnings = linkedSetOf<String>()
+        if (grid.optBoolean("other")) warnings.add("页面底部的其它课程未排定节次，未写入周课表")
+        for (i in 0 until rows.length()) {
+            val row = rows.getJSONObject(i)
+            val name = row.optString("name").trim().removePrefix("【调】").trim().trimEnd('*', '＊').trim()
+            if (row.optBoolean("pending")) {
+                warnings.add("$name 待筛选，已跳过")
+                continue
+            }
+            try {
+                require(name.isNotEmpty())
+                val day = DayOfWeek.of(row.getString("cell").substringBefore('-').toInt())
+                val raw = row.getString("time").replace(Regex("""[\s\u00a0]"""), "")
+                    .replace('（','(').replace('）',')').replace('，',',').replace('、',',')
+                val (from, to, ranges) = hours.matchEntire(raw)!!.destructured
+                val first = from.toInt()
+                val last = to.ifEmpty { from }.toInt()
+                val weeks = sortedSetOf<Int>()
+                for (part in ranges.split(',')) {
+                    val (a, b, flag) = segment.matchEntire(part)!!.destructured
+                    val range = a.toInt()..b.ifEmpty { a }.toInt()
+                    require(range.first > 0 && !range.isEmpty())
+                    budget -= range.last - range.first + 1
+                    if (budget < 0) throw ImportError("周次范围过大")
+                    weeks.addAll(range.teachingWeeks(when (flag) {
+                        "单" -> WeekPattern.ODD
+                        "双" -> WeekPattern.EVEN
+                        else -> WeekPattern.ALL
+                    }))
+                }
+                require(weeks.isNotEmpty())
+                val location = row.optString("room").trim()
+                if ((location.startsWith("未来城校区") && table.campus != Campus.FUTURE_CITY) ||
+                    (location.startsWith("南望山校区") && table.campus != Campus.NANWANGSHAN))
+                    warnings.add("有课程的校区与目标课表不同，请核对校区作息")
+                val room = location.removePrefix("未来城校区").removePrefix("南望山校区").trim()
+                for (week in weeks) {
+                    val date = table.term.firstMonday.plusWeeks(week - 1L).with(day)
+                    if (table.term.weekOn(date) != week) {
+                        warnings.add("$name 部分日期不在目标学期，已跳过")
+                        continue
+                    }
+                    lessons.add(ImportedLesson(name, row.optString("teacher"), LessonSlot(date, first, last, room)))
+                }
+            } catch (e: ImportError) {
+                throw e
+            } catch (_: Exception) {
+                warnings.add("第 " + (i + 1) + " 个课程块未识别，请核对 $name")
+            }
+            if (lessons.size > MAX_ROWS) throw ImportError("课程过多，请检查查询结果")
+        }
+        return ParsedSchedule(lessons, warnings.toList())
+    }
+}

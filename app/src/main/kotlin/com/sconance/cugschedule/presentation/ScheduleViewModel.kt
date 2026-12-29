@@ -1,6 +1,10 @@
 package com.sconance.cugschedule.presentation
 
 import java.time.LocalDate
+import com.sconance.cugschedule.contract.ImportState
+import com.sconance.cugschedule.contract.ImportError
+import com.sconance.cugschedule.contract.ImportTarget
+import com.sconance.cugschedule.contract.ScheduleSource
 import com.sconance.cugschedule.contract.Campus
 import com.sconance.cugschedule.contract.CourseEdit
 import com.sconance.cugschedule.contract.CourseResult
@@ -37,13 +41,17 @@ data class ScheduleUiState(
     val followingToday: Boolean = true,
     val courseResult: CourseResult? = null,
     val catalog: TimetableCatalog = TimetableCatalog(),
-    val tableResult: TableResult? = null
+    val tableResult: TableResult? = null,
+    val importState: ImportState? = null
 ) {
     val activeTableId: String? get() = term?.timetableId
     val currentWeek: Int? get() = term?.weekOn(today)
 }
 
 sealed interface ScheduleAction {
+    data class PreviewImport(val source: ScheduleSource, val target: ImportTarget) : ScheduleAction
+    data class ConfirmImport(val includeConflicts: Boolean = false) : ScheduleAction
+    data object CloseImport : ScheduleAction
     data class SelectTable(val id: String) : ScheduleAction
     data class EditTable(val edit: TableEdit) : ScheduleAction
     data object ClearTableResult : ScheduleAction
@@ -69,12 +77,53 @@ class ScheduleViewModel(
 
     init { load(current.value) }
 
+    private var importing: Job? = null
+
+    private fun runImport(block: suspend () -> ImportState) {
+        importing?.cancel()
+        importing = viewModelScope.launch {
+            val result = try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ImportError) {
+                ImportState.Failed(e.message ?: "课表解析失败")
+            } catch (_: Exception) {
+                ImportState.Failed("无法读取或写入，请检查来源和设备存储")
+            }
+            ensureActive()
+            val next = current.value.copy(importState = result)
+            if (result is ImportState.Saved) {
+                val catalog = repository.catalog()
+                load(next.copy(catalog = catalog, terms = catalog.tables.map { it.term },
+                    term = catalog.tables.first { it.id == result.tableId }.term,
+                    followingToday = true, courseResult = null, tableResult = null))
+            } else current.value = next
+        }
+    }
+
     fun dispatch(action: ScheduleAction) {
         val old = current.value
-        if (old.tableResult == TableResult.Saving) return
+        if (old.tableResult == TableResult.Saving || old.importState == ImportState.Saving) return
         if (old.courseResult == CourseResult.Saving && action !is ScheduleAction.SelectWeek &&
             action != ScheduleAction.GoToToday && action != ScheduleAction.Retry) return
         when (action) {
+            is ScheduleAction.PreviewImport -> {
+                current.value = old.copy(importState = ImportState.Reading)
+                runImport { ImportState.Preview(repository.previewImport(action.source, action.target)) }
+            }
+            is ScheduleAction.ConfirmImport -> {
+                val plan = (old.importState as? ImportState.Preview)?.plan ?: return
+                current.value = old.copy(importState = ImportState.Saving)
+                runImport {
+                    val id = repository.confirmImport(plan, action.includeConflicts)
+                    ImportState.Saved(id, plan.selected(action.includeConflicts).size)
+                }
+            }
+            ScheduleAction.CloseImport -> {
+                importing?.cancel()
+                current.value = old.copy(importState = null)
+            }
             is ScheduleAction.EditTable -> editTable(action.edit)
             ScheduleAction.ClearTableResult -> current.value = old.copy(tableResult = null)
             is ScheduleAction.SelectTable -> {
@@ -194,7 +243,7 @@ class ScheduleViewModel(
                 val term = selection.term ?: terms.find { it.timetableId == catalog.defaultId } ?: terms.firstOrNull()
                 if (term == null) {
                     current.value = ScheduleUiState(content = WeekContent.NoTerms, today = dateNow(),
-                        catalog = catalog, tableResult = current.value.tableResult)
+                        catalog = catalog, tableResult = current.value.tableResult, importState = current.value.importState)
                     return@launch
                 }
                 val latest = current.value
