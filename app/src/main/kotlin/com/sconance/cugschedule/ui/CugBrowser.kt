@@ -20,6 +20,7 @@ internal fun CugBrowser(onClose: () -> Unit, onExtract: (CugSource) -> Unit) {
     var host by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableIntStateOf(0) }
+    var desktop by remember { mutableStateOf(true) }
     var menu by remember { mutableStateOf(false) }
     var layout by remember { mutableStateOf(PageLayout.AUTO) }
     val back = {
@@ -35,6 +36,14 @@ internal fun CugBrowser(onClose: () -> Unit, onExtract: (CugSource) -> Unit) {
             Box {
                 TextButton(onClick = { menu = true }) { Text("更多") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = {
+                        Text(if (desktop) "用手机站重新打开门户" else "用电脑站重新打开门户")
+                    }, onClick = {
+                        menu = false
+                        desktop = !desktop
+                        layout = if (desktop) PageLayout.AUTO else PageLayout.PHONE
+                    })
+                    HorizontalDivider()
                     PageLayout.entries.forEach { option ->
                         DropdownMenuItem(text = {
                             Text(if (option == layout) "✓ " + option.label else option.label)
@@ -63,60 +72,63 @@ internal fun CugBrowser(onClose: () -> Unit, onExtract: (CugSource) -> Unit) {
         }
         if (progress < 100) LinearProgressIndicator(progress = { progress / 100f },
             modifier = Modifier.fillMaxWidth())
-        AndroidView(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            factory = { context ->
-                WebView(context).apply {
-                    web = this
-                    settings.apply {
-                        javaScriptEnabled = true
-                        domStorageEnabled = true
-                        allowFileAccess = false
-                        allowContentAccess = false
-                        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                        useWideViewPort = true
-                        loadWithOverviewMode = true
-                        setSupportZoom(true)
-                        builtInZoomControls = true
-                        displayZoomControls = false
-                        textZoom = 100
-                        setSupportMultipleWindows(false)
+        key(desktop) {
+            AndroidView(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                factory = { context ->
+                    WebView(context).apply {
+                        web = this
+                        settings.apply {
+                            if (desktop) userAgentString = desktopAgent(userAgentString)
+                            javaScriptEnabled = true
+                            domStorageEnabled = true
+                            allowFileAccess = false
+                            allowContentAccess = false
+                            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                            useWideViewPort = true
+                            loadWithOverviewMode = true
+                            setSupportZoom(true)
+                            builtInZoomControls = true
+                            displayZoomControls = false
+                            textZoom = 100
+                            setSupportMultipleWindows(false)
+                        }
+                        addOnLayoutChangeListener { v, l, _, r, _, oldL, _, oldR, _ ->
+                            if (oldR > oldL && r - l != oldR - oldL) v.post {
+                                if (web === v && progress == 100) web?.fitPage(layout)
+                            }
+                        }
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onProgressChanged(view: WebView, value: Int) {
+                                if (web === view) progress = value
+                            }
+                        }
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                                if (!request.isForMainFrame || schoolHost(request.url.toString()) != null) return false
+                                error = "仅支持学校 HTTPS 页面，请从信息门户进入"
+                                return true
+                            }
+                            override fun onPageStarted(view: WebView, url: String, icon: android.graphics.Bitmap?) {
+                                error = null
+                                host = schoolHost(url).orEmpty()
+                                if (host.isEmpty()) view.stopLoading()
+                            }
+                            override fun onPageFinished(view: WebView, url: String) {
+                                if (web !== view || error != null || view.url != url) return
+                                host = schoolHost(url).orEmpty()
+                                if (host.isNotEmpty()) view.fitPage(layout)
+                            }
+                            override fun onReceivedError(view: WebView, request: WebResourceRequest, e: WebResourceError) {
+                                if (request.isForMainFrame) error = "连接失败，请检查网络或从更多菜单返回信息门户"
+                            }
+                        }
+                        loadUrl(CUG_PORTAL)
                     }
-                    addOnLayoutChangeListener { v, l, _, r, _, oldL, _, oldR, _ ->
-                        if (oldR > oldL && r - l != oldR - oldL) v.post {
-                            if (web === v && progress == 100) web?.fitPage(layout)
-                        }
-                    }
-                    webChromeClient = object : WebChromeClient() {
-                        override fun onProgressChanged(view: WebView, value: Int) {
-                            if (web === view) progress = value
-                        }
-                    }
-                    webViewClient = object : WebViewClient() {
-                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                            if (!request.isForMainFrame || schoolHost(request.url.toString()) != null) return false
-                            error = "仅支持学校 HTTPS 页面，请从信息门户进入"
-                            return true
-                        }
-                        override fun onPageStarted(view: WebView, url: String, icon: android.graphics.Bitmap?) {
-                            error = null
-                            host = schoolHost(url).orEmpty()
-                            if (host.isEmpty()) view.stopLoading()
-                        }
-                        override fun onPageFinished(view: WebView, url: String) {
-                            if (web !== view || error != null || view.url != url) return
-                            host = schoolHost(url).orEmpty()
-                            if (host.isNotEmpty()) view.fitPage(layout)
-                        }
-                        override fun onReceivedError(view: WebView, request: WebResourceRequest, e: WebResourceError) {
-                            if (request.isForMainFrame) error = "连接失败，请检查网络或从更多菜单返回信息门户"
-                        }
-                    }
-                    loadUrl(CUG_PORTAL)
-                }
-            },
-            onRelease = { web = null; it.stopLoading(); it.destroy() }
-        )
+                },
+                onRelease = { if (web === it) web = null; it.stopLoading(); it.destroy() }
+            )
+        }
         error?.let { message ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 12.dp)) {
                 Text(message, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
