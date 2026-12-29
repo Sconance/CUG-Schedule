@@ -49,6 +49,8 @@ data class WeekSchedule(
 }
 
 interface ScheduleRepository {
+    fun catalog(): TimetableCatalog
+    suspend fun editTable(edit: TableEdit): TableResult
     suspend fun editCourse(termId: String, edit: CourseEdit): CourseResult
     fun saveTerm(term: Term)
     fun setCampus(timetableId: String, campus: Campus)

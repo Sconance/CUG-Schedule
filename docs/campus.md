@@ -2,7 +2,7 @@
 
 ## 接入
 
-校区跟随课表保存。当前样例每学期一张表，Term.timetableId 默认等于学期 ID。以后多张表须分别传稳定的课表 ID。未设置时暂用南望山。应用使用 SharedPreferences 保存校区，单测无参数构造的数据源只保存在内存中。
+校区跟随课表保存。每张表有独立学期，使用 Term.timetableId 定位课表。未设置时暂用南望山。应用使用 SharedPreferences 保存校区，单测无参数构造的数据源只保存在内存中。
 
 在学期加载完成后开放校区选择。当前值从 WeekContent.Ready.schedule.campus 读取。选择后发送下列事件之一，ViewModel 保留当前周并重新读取数据。
 

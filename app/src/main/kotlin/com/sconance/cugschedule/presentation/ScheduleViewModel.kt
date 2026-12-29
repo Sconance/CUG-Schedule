@@ -8,6 +8,10 @@ import com.sconance.cugschedule.contract.CourseIssue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.sconance.cugschedule.contract.ScheduleRepository
+import com.sconance.cugschedule.contract.TableEdit
+import com.sconance.cugschedule.contract.TableIssue
+import com.sconance.cugschedule.contract.TableResult
+import com.sconance.cugschedule.contract.TimetableCatalog
 import com.sconance.cugschedule.contract.Term
 import com.sconance.cugschedule.contract.WeekSchedule
 import kotlinx.coroutines.CancellationException
@@ -31,12 +35,18 @@ data class ScheduleUiState(
     val content: WeekContent = WeekContent.Loading,
     val today: LocalDate = LocalDate.now(),
     val followingToday: Boolean = true,
-    val courseResult: CourseResult? = null
+    val courseResult: CourseResult? = null,
+    val catalog: TimetableCatalog = TimetableCatalog(),
+    val tableResult: TableResult? = null
 ) {
+    val activeTableId: String? get() = term?.timetableId
     val currentWeek: Int? get() = term?.weekOn(today)
 }
 
 sealed interface ScheduleAction {
+    data class SelectTable(val id: String) : ScheduleAction
+    data class EditTable(val edit: TableEdit) : ScheduleAction
+    data object ClearTableResult : ScheduleAction
     data class SelectTerm(val id: String) : ScheduleAction
     data class SelectWeek(val week: Int) : ScheduleAction
     data class SelectCampus(val campus: Campus) : ScheduleAction
@@ -61,9 +71,16 @@ class ScheduleViewModel(
 
     fun dispatch(action: ScheduleAction) {
         val old = current.value
+        if (old.tableResult == TableResult.Saving) return
         if (old.courseResult == CourseResult.Saving && action !is ScheduleAction.SelectWeek &&
             action != ScheduleAction.GoToToday && action != ScheduleAction.Retry) return
         when (action) {
+            is ScheduleAction.EditTable -> editTable(action.edit)
+            ScheduleAction.ClearTableResult -> current.value = old.copy(tableResult = null)
+            is ScheduleAction.SelectTable -> {
+                val term = old.catalog.tables.find { it.id == action.id }?.term ?: return
+                load(old.copy(term = term, followingToday = true, courseResult = null, tableResult = null))
+            }
             is ScheduleAction.EditCourse -> {
                 val term = old.term ?: return
                 current.value = old.copy(courseResult = CourseResult.Saving)
@@ -117,6 +134,37 @@ class ScheduleViewModel(
         }
     }
 
+    private fun editTable(edit: TableEdit) {
+        current.value = current.value.copy(tableResult = TableResult.Saving)
+        viewModelScope.launch {
+            val result = try {
+                repository.editTable(edit)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                TableResult.Failed(TableIssue.STORAGE)
+            }
+            val old = current.value
+            if (result !is TableResult.Saved) {
+                current.value = old.copy(tableResult = result)
+                return@launch
+            }
+            val catalog = repository.catalog()
+            val selected = when {
+                edit is TableEdit.Create || edit is TableEdit.Copy -> result.id
+                catalog.tables.any { it.id == old.activeTableId } -> old.activeTableId
+                else -> catalog.defaultId
+            }
+            val next = old.copy(catalog = catalog, terms = catalog.tables.map { it.term }, tableResult = result)
+            if (selected == old.activeTableId && selected != null) {
+                current.value = next
+            } else {
+                val term = catalog.tables.find { it.id == selected }?.term
+                load(next.copy(term = term, followingToday = true, courseResult = null, today = dateNow()))
+            }
+        }
+    }
+
     private fun update(term: Term) {
         repository.saveTerm(term)
         val old = current.value
@@ -142,14 +190,16 @@ class ScheduleViewModel(
             try {
                 val terms = selection.terms.ifEmpty { repository.listTerms() }
                 ensureActive()
-                val term = selection.term ?: terms.firstOrNull()
+                val catalog = repository.catalog()
+                val term = selection.term ?: terms.find { it.timetableId == catalog.defaultId } ?: terms.firstOrNull()
                 if (term == null) {
-                    current.value = ScheduleUiState(content = WeekContent.NoTerms, today = dateNow())
+                    current.value = ScheduleUiState(content = WeekContent.NoTerms, today = dateNow(),
+                        catalog = catalog, tableResult = current.value.tableResult)
                     return@launch
                 }
                 val latest = current.value
                 val week = if (latest.followingToday) term.displayWeek(latest.today) else latest.week
-                val pending = latest.copy(terms = terms, term = term, week = week)
+                val pending = latest.copy(terms = terms, term = term, week = week, catalog = catalog)
                 current.value = pending
                 val result = repository.loadWeek(term.id, pending.week)
                 ensureActive()

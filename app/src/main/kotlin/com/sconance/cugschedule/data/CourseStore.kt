@@ -14,6 +14,8 @@ import java.time.LocalDate
 import java.util.UUID
 
 interface CourseStore {
+    suspend fun replace(term: Term, courses: List<Course>)
+    suspend fun remove(term: Term)
     suspend fun read(term: Term): List<Course>
     suspend fun edit(term: Term, campus: Campus, edit: CourseEdit): CourseResult
 }
@@ -31,11 +33,15 @@ internal fun samples() = listOf(
 )
 
 internal class DemoCourses : CourseStore {
-    private val courses = samples().toMutableList()
-    override suspend fun read(term: Term) = courses.toList()
-    override suspend fun edit(term: Term, campus: Campus, edit: CourseEdit) = courses.edit(edit, term, campus)
+    private val data = mutableMapOf("demo" to samples().toMutableList())
+    override suspend fun replace(term: Term, courses: List<Course>) {
+        data[term.timetableId] = courses.toMutableList()
+    }
+    override suspend fun remove(term: Term) { data.remove(term.timetableId) }
+    override suspend fun read(term: Term) = data[term.timetableId].orEmpty().toList()
+    override suspend fun edit(term: Term, campus: Campus, edit: CourseEdit) =
+        data.getOrPut(term.timetableId) { mutableListOf() }.edit(edit, term, campus)
 }
-
 class LocalCourseStore(private val directory: File, private val showSamples: Boolean = false) : CourseStore {
     private companion object { val lock = Any() }
 
@@ -44,7 +50,8 @@ class LocalCourseStore(private val directory: File, private val showSamples: Boo
         return File(directory, "courses-v1-${UUID.nameUUIDFromBytes(key.toByteArray())}.json")
     }
 
-    private fun decode(file: File): List<Course> {
+    private fun decode(term: Term): List<Course> {
+        val file = file(term)
         if (!file.exists()) return if (showSamples) samples() else emptyList()
         val rows = JSONArray(file.readText())
         return List(rows.length()) { i ->
@@ -96,24 +103,36 @@ class LocalCourseStore(private val directory: File, private val showSamples: Boo
     }
 
     override suspend fun read(term: Term) = withContext(Dispatchers.IO) {
-        synchronized(lock) { decode(file(term)) }
+        synchronized(lock) { decode(term) }
     }
 
     override suspend fun edit(term: Term, campus: Campus, edit: CourseEdit) = withContext(Dispatchers.IO) {
         synchronized(lock) {
             val target = file(term)
-            val courses = decode(target).toMutableList()
+            val courses = decode(term).toMutableList()
             val result = courses.edit(edit, term, campus)
-            if (result is CourseResult.Saved) {
-                val tmp = File.createTempFile("course", ".tmp", directory)
-                try {
-                    tmp.writeText(encode(courses))
-                    Files.move(tmp.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-                } finally {
-                    tmp.delete()
-                }
-            }
+            if (result is CourseResult.Saved) write(target, courses)
             result
+        }
+    }
+
+    override suspend fun replace(term: Term, courses: List<Course>) = withContext(Dispatchers.IO) {
+        synchronized(lock) { write(file(term), courses) }
+    }
+
+    override suspend fun remove(term: Term) {
+        withContext(Dispatchers.IO) {
+            synchronized(lock) { Files.deleteIfExists(file(term).toPath()) }
+        }
+    }
+
+    private fun write(target: File, courses: List<Course>) {
+        val tmp = File.createTempFile("course", ".tmp", directory)
+        try {
+            tmp.writeText(encode(courses))
+            Files.move(tmp.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+        } finally {
+            tmp.delete()
         }
     }
 }

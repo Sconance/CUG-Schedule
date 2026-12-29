@@ -42,12 +42,12 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit)
 | 跳到第 8 周 | `onAction(ScheduleAction.SelectWeek(8))` | 参数是目标周号 |
 | 加载失败后重试 | `onAction(ScheduleAction.Retry)` | 重试当前选择，未取得学期时重新加载学期列表 |
 
-`state.terms` 是学期列表，`state.term` 是当前学期，可为空。首屏按设备日期定位第一个学期，详见[学期设置和周次校准](term.md)。样例只有一个学期，暂未提供学期选择控件。快速切周时 ViewModel 取消旧请求，只有最后一次选择可以更新结果。
+`state.terms` 是学期列表，`state.term` 是当前学期，可为空。首屏打开默认课表，按设备日期定位当前周。每张表独立设置学期，详见[课表管理](timetables.md)和[学期设置和周次校准](term.md)。快速切周时 ViewModel 取消旧请求，只有最后一次选择可以更新结果。
 
 | state.content | 显示方式 |
 | --- | --- |
 | WeekContent.Loading | 加载指示，学期可能尚未返回 |
-| WeekContent.NoTerms | 尚未添加学期 |
+| WeekContent.NoTerms | 没有课表时提供新建入口 |
 | WeekContent.Error | 失败提示和重试按钮 |
 | WeekContent.Ready | 从 content.schedule 取数据。lessons 为空时显示本周无课，保留切周控件 |
 

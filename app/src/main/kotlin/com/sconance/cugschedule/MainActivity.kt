@@ -18,6 +18,7 @@ import com.sconance.cugschedule.data.DemoScheduleRepository
 import com.sconance.cugschedule.data.LocalCampusSettings
 import com.sconance.cugschedule.data.LocalTermSettings
 import com.sconance.cugschedule.data.LocalCourseStore
+import com.sconance.cugschedule.data.LocalCatalogSettings
 import com.sconance.cugschedule.presentation.ScheduleViewModel
 import com.sconance.cugschedule.ui.ScheduleScreen
 
@@ -29,7 +30,8 @@ class MainActivity : ComponentActivity() {
                     DemoScheduleRepository(
                         LocalCampusSettings(applicationContext),
                         LocalTermSettings(applicationContext),
-                        LocalCourseStore(filesDir, showSamples = BuildConfig.DEBUG)
+                        LocalCourseStore(filesDir, showSamples = BuildConfig.DEBUG),
+                        LocalCatalogSettings(applicationContext, BuildConfig.DEBUG)
                     )
                 )
             }
