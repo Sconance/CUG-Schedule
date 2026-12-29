@@ -20,7 +20,8 @@ data class WeekSchedule(
     val week: Int,
     val monday: LocalDate,
     val campus: Campus,
-    val lessons: List<Lesson>
+    val lessons: List<Lesson>,
+    val courses: List<Course> = emptyList()
 ) {
     val days = (0L..6L).associate { offset ->
         val date = monday.plusDays(offset)
@@ -44,6 +45,7 @@ data class WeekSchedule(
 }
 
 interface ScheduleRepository {
+    suspend fun editCourse(termId: String, edit: CourseEdit): CourseResult
     fun saveTerm(term: Term)
     fun setCampus(timetableId: String, campus: Campus)
     suspend fun listTerms(): List<Term>

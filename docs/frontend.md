@@ -21,7 +21,7 @@ git switch -c feature/week-ui
 | [ui/ScheduleScreen.kt](../app/src/main/kotlin/com/sconance/cugschedule/ui/ScheduleScreen.kt) | 前端维护布局、手势、主题、课程详情弹窗和无障碍描述 |
 | [presentation/ScheduleViewModel.kt](../app/src/main/kotlin/com/sconance/cugschedule/presentation/ScheduleViewModel.kt) | 业务侧维护状态、事件处理、请求取消及重试 |
 | [contract/ScheduleContract.kt](../app/src/main/kotlin/com/sconance/cugschedule/contract/ScheduleContract.kt) | 双方共用的数据结构及读取接口，改字段前先对齐 |
-| [data/DemoScheduleRepository.kt](../app/src/main/kotlin/com/sconance/cugschedule/data/DemoScheduleRepository.kt) | 业务侧提供样例，后续替换为本地数据库实现 |
+| [data/DemoScheduleRepository.kt](../app/src/main/kotlin/com/sconance/cugschedule/data/DemoScheduleRepository.kt) | 业务侧读取本地课程，按周展开排课 |
 | [MainActivity.kt](../app/src/main/kotlin/com/sconance/cugschedule/MainActivity.kt) | 组装数据源、ViewModel 和页面，按生命周期收集状态 |
 
 这里的前后端通过应用内 Kotlin 接口协作。UI 不需要发 HTTP 请求，也不用直接引用 DemoScheduleRepository。业务侧后续换数据源时保留同一个页面入口。
@@ -86,6 +86,6 @@ ScheduleScreen(
 
 [单元测试](../app/src/test/kotlin/com/sconance/cugschedule/ScheduleTest.kt)覆盖数据及状态逻辑。布局、深色模式和手势仍需在设备上检查。前端提交 feature/week-ui 分支并向 main 发起 PR，附关键页面截图。不要提交 local.properties、签名文件、真实课表或教务凭据。
 
-## 6. 尚未开放的接口
+## 6. 课程管理
 
-当前已支持学期设置、校准、周课表读取和校区选择。详情页可以直接显示 Lesson。新增、编辑、删除、调课、导入和同步都还没有写入接口。需要这些操作时，先约定输入字段、作用范围、成功结果和失败提示，再同时修改接口、模拟实现与测试。
+[课程表单与增删改接入指南](courses.md)提供多个时间地点、单双周和自选周次的完整示例。详情可读取 Lesson，编辑须从 week.courses 取整门课。单次调课、导入和同步尚未开放。

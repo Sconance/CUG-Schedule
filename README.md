@@ -4,7 +4,7 @@
 
 **[前端开发与联调指南](docs/frontend.md)** · [页面入口](app/src/main/kotlin/com/sconance/cugschedule/ui/ScheduleScreen.kt) · [数据接口](app/src/main/kotlin/com/sconance/cugschedule/contract/ScheduleContract.kt)
 
-当前提供可切周的联调页和虚构课表，支持离线查看样例。后端已支持[学期设置与周次校准](docs/term.md)、[校区作息与换季周](docs/campus.md)和校区偏好保存。正式选择控件、校历、教务导入和课程存储尚未接入。
+当前提供可切周的联调页和虚构课表，支持离线查看样例。后端已支持[学期设置与周次校准](docs/term.md)、[校区作息与换季周](docs/campus.md)、校区偏好保存和[手动课程管理](docs/courses.md)。正式编辑表单、校历和教务导入尚未接入。
 
 使用 Android Studio 打开仓库根目录，使用 JDK 21 和 Android SDK 37，在 Android 8.0 及以上设备运行 app。
 

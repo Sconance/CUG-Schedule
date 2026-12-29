@@ -1,0 +1,98 @@
+package com.sconance.cugschedule.data
+
+import com.sconance.cugschedule.contract.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.time.DayOfWeek
+import java.util.UUID
+
+interface CourseStore {
+    suspend fun read(term: Term): List<Course>
+    suspend fun edit(term: Term, campus: Campus, edit: CourseEdit): CourseResult
+}
+
+internal fun samples() = listOf(
+    Course("a", CourseDraft("示例数学", listOf(
+        Meeting(DayOfWeek.MONDAY, 1, 2, (1..16).teachingWeeks(WeekPattern.ODD), "示例楼 101")
+    ))),
+    Course("b", CourseDraft("示例实验", listOf(
+        Meeting(DayOfWeek.MONDAY, 2, 3, setOf(1))
+    ), "示例教师")),
+    Course("c", CourseDraft("示例英语", listOf(
+        Meeting(DayOfWeek.SUNDAY, 3, 4, (1..16).teachingWeeks(WeekPattern.EVEN))
+    )))
+)
+
+internal class DemoCourses : CourseStore {
+    private val courses = samples().toMutableList()
+    override suspend fun read(term: Term) = courses.toList()
+    override suspend fun edit(term: Term, campus: Campus, edit: CourseEdit) = courses.edit(edit, term, campus)
+}
+
+class LocalCourseStore(private val directory: File, private val showSamples: Boolean = false) : CourseStore {
+    private companion object { val lock = Any() }
+
+    private fun file(term: Term): File {
+        val key = JSONArray().put(showSamples).put(term.timetableId).put(term.id).toString()
+        return File(directory, "courses-v1-${UUID.nameUUIDFromBytes(key.toByteArray())}.json")
+    }
+
+    private fun decode(file: File): List<Course> {
+        if (!file.exists()) return if (showSamples) samples() else emptyList()
+        val rows = JSONArray(file.readText())
+        return List(rows.length()) { i ->
+            val row = rows.getJSONObject(i)
+            val slots = row.getJSONArray("meetings")
+            val meetings = List(slots.length()) { j ->
+                val m = slots.getJSONObject(j)
+                val weeks = m.getJSONArray("weeks")
+                Meeting(DayOfWeek.of(m.getInt("day")), m.getInt("first"), m.getInt("last"),
+                    List(weeks.length()) { weeks.getInt(it) }.toSet(), m.optString("room").ifBlank { null })
+            }
+            Course(row.getString("id"), CourseDraft(row.getString("name"), meetings,
+                row.optString("teacher").ifBlank { null }))
+        }
+    }
+
+    private fun encode(courses: List<Course>): String {
+        val rows = JSONArray()
+        for ((id, details) in courses) {
+            val slots = JSONArray()
+            for (m in details.meetings) {
+                slots.put(JSONObject().put("day", m.day.value).put("first", m.firstPeriod)
+                    .put("last", m.lastPeriod).put("weeks", JSONArray(m.weeks)).put("room", m.room))
+            }
+            rows.put(JSONObject().put("id", id).put("name", details.name)
+                .put("teacher", details.teacher).put("meetings", slots))
+        }
+        return rows.toString()
+    }
+
+    override suspend fun read(term: Term) = withContext(Dispatchers.IO) {
+        synchronized(lock) { decode(file(term)) }
+    }
+
+    override suspend fun edit(term: Term, campus: Campus, edit: CourseEdit) = withContext(Dispatchers.IO) {
+        synchronized(lock) {
+            val target = file(term)
+            val courses = decode(target).toMutableList()
+            val result = courses.edit(edit, term, campus)
+            if (result is CourseResult.Saved) {
+                val tmp = File.createTempFile("course", ".tmp", directory)
+                try {
+                    tmp.writeText(encode(courses))
+                    Files.move(tmp.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+                } finally {
+                    tmp.delete()
+                }
+            }
+            result
+        }
+    }
+}

@@ -2,6 +2,9 @@ package com.sconance.cugschedule.presentation
 
 import java.time.LocalDate
 import com.sconance.cugschedule.contract.Campus
+import com.sconance.cugschedule.contract.CourseEdit
+import com.sconance.cugschedule.contract.CourseResult
+import com.sconance.cugschedule.contract.CourseIssue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.sconance.cugschedule.contract.ScheduleRepository
@@ -27,7 +30,8 @@ data class ScheduleUiState(
     val week: Int = 1,
     val content: WeekContent = WeekContent.Loading,
     val today: LocalDate = LocalDate.now(),
-    val followingToday: Boolean = true
+    val followingToday: Boolean = true,
+    val courseResult: CourseResult? = null
 ) {
     val currentWeek: Int? get() = term?.weekOn(today)
 }
@@ -40,6 +44,8 @@ sealed interface ScheduleAction {
     data class SetCurrentWeek(val week: Int) : ScheduleAction
     data object ResetCurrentWeek : ScheduleAction
     data object GoToToday : ScheduleAction
+    data class EditCourse(val edit: CourseEdit) : ScheduleAction
+    data object ClearCourseResult : ScheduleAction
     data object Retry : ScheduleAction
 }
 
@@ -55,10 +61,28 @@ class ScheduleViewModel(
 
     fun dispatch(action: ScheduleAction) {
         val old = current.value
+        if (old.courseResult == CourseResult.Saving && action !is ScheduleAction.SelectWeek &&
+            action != ScheduleAction.GoToToday && action != ScheduleAction.Retry) return
         when (action) {
+            is ScheduleAction.EditCourse -> {
+                val term = old.term ?: return
+                current.value = old.copy(courseResult = CourseResult.Saving)
+                viewModelScope.launch {
+                    val result = try {
+                        repository.editCourse(term.id, action.edit)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        CourseResult.Failed(CourseIssue.STORAGE)
+                    }
+                    val next = current.value.copy(courseResult = result)
+                    if (result is CourseResult.Saved) load(next) else current.value = next
+                }
+            }
+            ScheduleAction.ClearCourseResult -> current.value = old.copy(courseResult = null)
             is ScheduleAction.SelectTerm -> {
                 val term = old.terms.find { it.id == action.id } ?: return
-                load(old.copy(term = term, followingToday = true))
+                load(old.copy(term = term, followingToday = true, courseResult = null))
             }
             is ScheduleAction.SelectWeek -> {
                 val term = old.term ?: return
