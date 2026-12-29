@@ -1,6 +1,6 @@
 # CUG-Schedule 前端开发与联调指南
 
-第一次开发只需打开 [ScheduleScreen.kt](../app/src/main/kotlin/com/sconance/cugschedule/ui/ScheduleScreen.kt)。把现有课程列表换成周课表时，保留函数签名和切周事件即可。模拟数据随应用提供，无需账号、服务器或校园网。
+第一次开发只需打开 [ScheduleScreen.kt](../app/src/main/kotlin/com/sconance/cugschedule/ui/ScheduleScreen.kt)。页面已采用七列周视图。左右滑动切周，点击日期切换时间轴，点击色块查看教师和教室。重叠课程合并为一个入口，详情列出全部课程。右上角导入菜单由 ImportHost 通过 imports 参数提供。模拟数据随应用提供，无需账号、服务器或校园网。
 
 ## 1. 跑起来
 

@@ -69,12 +69,12 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit) {
                 }
             }
         }
-        else -> Column(Modifier.safeDrawingPadding()) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                TextButton(onClick = { browser = true }) { Text("教务导入") }
-                TextButton(onClick = { file.launch(arrayOf("*/*")) }) { Text("导入 .ics") }
+        else -> ScheduleScreen(state, send) { dismiss ->
+            Column {
+                DropdownMenuItem({ Text("教务导入") }, { dismiss(); browser = true })
+                DropdownMenuItem({ Text("导入 .ics") }, { dismiss(); file.launch(arrayOf("*/*")) })
             }
-            ScheduleScreen(state, send)
+
         }
     }
 }
