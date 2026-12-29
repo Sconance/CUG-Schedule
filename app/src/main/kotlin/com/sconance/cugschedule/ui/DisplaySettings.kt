@@ -53,6 +53,7 @@ internal fun DisplaySettings(initial: DisplayOptions, courses: List<Course>,
     val context = LocalContext.current
     val appearance = remember(context) { context.getSharedPreferences("appearance", 0) }
     var theme by remember { mutableStateOf(appearance.themeMode()) }
+    var glass by remember { mutableStateOf(appearance.getBoolean("glass", false)) }
     var advanced by remember { mutableStateOf(false) }
     val photo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) runCatching {
@@ -62,16 +63,18 @@ internal fun DisplaySettings(initial: DisplayOptions, courses: List<Course>,
     }
     FormPageDialog(onDismissRequest = close, title = { Text("课表显示设置") },
         confirmButton = { Button({
-            appearance.edit().putString("mode", theme.name).apply()
+            appearance.edit().putString("mode", theme.name).putBoolean("glass", glass).apply()
             save(draft)
         }) { Text("保存") } },
         dismissButton = {
             FlowRow(horizontalArrangement = Arrangement.End) {
-                TextButton({ draft = DisplayOptions(); theme = ThemeMode.SYSTEM }) { Text("恢复默认") }
+                TextButton({ draft = DisplayOptions(); theme = ThemeMode.SYSTEM; glass = false }) { Text("恢复默认") }
                 TextButton(close) { Text("取消") }
             }
         }, text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FormSection("界面风格")
+                GlassStylePicker(glass) { glass = it }
                 FormSection("外观主题")
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ThemeMode.entries.forEach { mode -> FilterChip(theme == mode, { theme = mode }, { Text(mode.label) }) }

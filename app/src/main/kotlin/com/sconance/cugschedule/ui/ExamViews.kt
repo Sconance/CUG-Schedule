@@ -29,10 +29,13 @@ import java.time.DayOfWeek
 
 @Composable
 internal fun MainPage(exams: Boolean, switch: () -> Unit, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).navigationBarsPadding()) {
+    val glass = LocalGlass.current
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).mountains().navigationBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally) {
         PageMotion(Modifier.weight(1f).fillMaxWidth()) { content() }
-        Surface(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 5.dp),
-            shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface,
+        Surface(Modifier.fillMaxWidth(if (glass) .76f else 1f).padding(start = 10.dp, end = 10.dp, bottom = 5.dp),
+            shape = RoundedCornerShape(if (glass) 36.dp else 24.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = if (glass) .84f else 1f),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
         NavigationBar(windowInsets = WindowInsets(0), containerColor = Color.Transparent,
             modifier = Modifier.height(64.dp), tonalElevation = 0.dp) {
@@ -82,7 +85,7 @@ internal fun ExamColumnFilter(initial: Set<String>, close: () -> Unit, save: (Se
         dismissButton = { TextButton(close) { Text("取消") } },
         text = {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("只影响横向表格，完整考试信息仍可点开查看。", style = MaterialTheme.typography.bodyMedium)
+                Text("只影响列表显示，完整考试信息仍可点开查看。", style = MaterialTheme.typography.bodyMedium)
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TextButton({ selected = essentialExamColumns }) { Text("仅常用") }
                     TextButton({ selected = examColumnOrder.toSet() }) { Text("全选") }
@@ -107,6 +110,35 @@ internal fun ExamColumnFilter(initial: Set<String>, close: () -> Unit, save: (Se
 @Composable
 internal fun ExamRows(rows: List<Exam>, visibleColumns: List<String> = selectedExamColumns(null), inspect: (List<Exam>) -> Unit) {
     val columns = selectedExamColumns(visibleColumns.toSet())
+    if (LocalGlass.current) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            itemsIndexed(rows) { _, exam ->
+                val scheme = MaterialTheme.colorScheme
+                Surface(Modifier.fillMaxWidth().clickable { inspect(listOf(exam)) },
+                    shape = RoundedCornerShape(20.dp), color = scheme.surface.copy(alpha = .84f),
+                    border = BorderStroke(1.dp, scheme.surface)) {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val date = exam.timed()?.date
+                        if ("kssj" in columns) {
+                            Column(Modifier.padding(end = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(date?.let { it.monthValue.toString() + "月" } ?: "待定", color = scheme.primary)
+                                if (date != null) Text(date.dayOfMonth.toString(), style = MaterialTheme.typography.headlineSmall)
+                            }
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            columns.forEach { id ->
+                                val value = exam.fields[id].orEmpty().ifBlank { "—" }
+                                if (id == "kcmc") Text(value, fontWeight = FontWeight.Bold)
+                                else Text(examFields.getValue(id) + "  " + value, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = columns.size <= 4
         val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)

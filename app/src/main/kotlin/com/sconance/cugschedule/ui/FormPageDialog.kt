@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 
 package com.sconance.cugschedule.ui
 
@@ -24,8 +24,25 @@ internal fun FormPageDialog(
     text: @Composable () -> Unit,
     confirmButton: @Composable () -> Unit,
     dismissButton: @Composable () -> Unit = {},
-    fullPage: Boolean = true
+    fullPage: Boolean = true,
+    sheet: Boolean = false
 ) {
+    if (sheet) {
+        ModalBottomSheet(onDismissRequest = onDismissRequest,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = .97f)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ProvideTextStyle(MaterialTheme.typography.titleLarge) { title() }
+                Box(Modifier.weight(1f, fill = false)) { text() }
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    dismissButton()
+                    confirmButton()
+                }
+            }
+        }
+        return
+    }
     if (!fullPage) {
         AlertDialog(onDismissRequest = onDismissRequest, title = title, text = text,
             confirmButton = confirmButton, dismissButton = dismissButton)

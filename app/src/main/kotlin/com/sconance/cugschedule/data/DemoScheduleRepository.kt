@@ -191,6 +191,12 @@ class DemoScheduleRepository(
         return TableResult.Saved(requireNotNull(sourceId))
     }
 
+    override fun projectWeek(snapshot: WeekSchedule, week: Int): WeekSchedule? {
+        val table = data.tables.find { it.term == snapshot.term } ?: return null
+        if (table.campus != snapshot.campus || week !in 1..snapshot.term.weekCount) return null
+        return snapshot.forPage(week)
+    }
+
     override suspend fun loadWeek(termId: String, week: Int): WeekSchedule {
         val table = data.tables.first { it.term.id == termId }
         val term = table.term

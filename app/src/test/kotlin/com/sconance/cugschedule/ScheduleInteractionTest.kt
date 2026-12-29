@@ -3,6 +3,7 @@ package com.sconance.cugschedule
 import com.sconance.cugschedule.contract.*
 import com.sconance.cugschedule.data.DemoScheduleRepository
 import com.sconance.cugschedule.ui.*
+import com.sconance.cugschedule.data.forPage
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
@@ -15,6 +16,7 @@ class ScheduleInteractionTest {
         for (week in 1..first.term.weekCount) {
             val preview = first.forPage(week)
             assertEquals(repo.loadWeek("demo", week), preview)
+            assertEquals(preview, repo.projectWeek(first, week))
         }
     }
 

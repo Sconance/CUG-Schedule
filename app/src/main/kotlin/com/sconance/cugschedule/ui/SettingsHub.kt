@@ -43,7 +43,7 @@ internal fun SettingsHub(state: ScheduleUiState, close: () -> Unit, tables: () -
             it.save(displayPrefs); appearance = false
         }
     }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+    Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(close) { Text("‹ 返回") }
         Text("设置", style = MaterialTheme.typography.headlineMedium)
@@ -61,6 +61,11 @@ internal fun SettingsHub(state: ScheduleUiState, close: () -> Unit, tables: () -
         Spacer(Modifier.height(6.dp))
         Text("外观", style = MaterialTheme.typography.titleMedium)
         HubRow("主题与课表显示", table?.name ?: "请先新建课表", { appearance = true }, table != null)
+        if (table == null) {
+            GlassStylePicker(LocalGlass.current) { glass ->
+                context.getSharedPreferences("appearance", 0).edit().putBoolean("glass", glass).apply()
+            }
+        }
         Spacer(Modifier.height(6.dp))
         Text("数据与分享", style = MaterialTheme.typography.titleMedium)
         HubRow("导入与同步", "教务课表、考试、ICS 日历", imports)
@@ -84,7 +89,7 @@ internal fun SettingsHub(state: ScheduleUiState, close: () -> Unit, tables: () -
 @Composable
 internal fun HubRow(title: String, description: String, action: () -> Unit, enabled: Boolean = true) {
     Card(onClick = action, enabled = enabled, modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (LocalGlass.current) .84f else 1f))) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)

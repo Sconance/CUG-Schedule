@@ -156,8 +156,13 @@ class ScheduleViewModel(
             }
             is ScheduleAction.SelectWeek -> {
                 val term = old.term ?: return
-                if (action.week in 1..term.weekCount && (action.week != old.week || old.content !is WeekContent.Ready))
-                    load(old.copy(week = action.week, followingToday = false))
+                if (action.week in 1..term.weekCount && (action.week != old.week || old.content !is WeekContent.Ready)) {
+                    val next = old.copy(week = action.week, followingToday = false)
+                    val snapshot = (old.content as? WeekContent.Ready)?.schedule
+                    val page = snapshot?.let { repository.projectWeek(it, action.week) }
+                    if (page == null) load(next)
+                    else current.value = next.copy(content = WeekContent.Ready(page))
+                }
             }
             is ScheduleAction.SelectCampus -> {
                 val term = old.term ?: return

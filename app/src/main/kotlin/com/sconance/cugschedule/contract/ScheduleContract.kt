@@ -59,5 +59,7 @@ interface ScheduleRepository {
     fun saveTerm(term: Term)
     fun setCampus(timetableId: String, campus: Campus)
     suspend fun listTerms(): List<Term>
+    /** Reuse a complete semester snapshot when the source supports it. */
+    fun projectWeek(snapshot: WeekSchedule, week: Int): WeekSchedule? = null
     suspend fun loadWeek(termId: String, week: Int): WeekSchedule
 }

@@ -34,13 +34,18 @@ internal fun CugTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("appearance", 0) }
     var mode by remember(prefs) { mutableStateOf(prefs.themeMode()) }
+    var glass by remember(prefs) { mutableStateOf(prefs.getBoolean("glass", false)) }
     DisposableEffect(prefs) {
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { p, _ -> mode = p.themeMode() }
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { p, _ ->
+            mode = p.themeMode()
+            glass = p.getBoolean("glass", false)
+        }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     val dark = mode == ThemeMode.DARK || (mode == ThemeMode.SYSTEM && isSystemInDarkTheme())
-    val scheme = if (dark) Dark else Light
+    val scheme = if (dark) Dark else if (glass) Light.copy(primary = Color(0xFF1856DD),
+        onSurface = Color(0xFF101F3B), primaryContainer = Color(0xFFCEE4FF)) else Light
     SideEffect {
         (context as? ComponentActivity)?.window?.let { window ->
             val insets = WindowCompat.getInsetsController(window, window.decorView)
@@ -51,6 +56,8 @@ internal fun CugTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = scheme, shapes = Shapes(extraSmall = RoundedCornerShape(8.dp),
         small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(18.dp),
         large = RoundedCornerShape(24.dp), extraLarge = RoundedCornerShape(28.dp))) {
-        Surface(Modifier.fillMaxSize(), color = scheme.background, content = content)
+        CompositionLocalProvider(LocalGlass provides glass) {
+            Surface(Modifier.fillMaxSize(), color = scheme.background, content = content)
+        }
     }
 }

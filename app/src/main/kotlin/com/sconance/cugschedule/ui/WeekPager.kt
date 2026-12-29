@@ -3,7 +3,6 @@ package com.sconance.cugschedule.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.pager.PagerDefaults
-import kotlin.math.abs
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Box
@@ -15,7 +14,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.drop
 
-/** One settled week is committed for each gesture; adjacent pages are prepared before dragging. */
+/** One settled week is committed for each gesture; let Pager prefetch in the drag direction. */
 @Composable
 internal fun WeekPager(
     count: Int, selected: Int, change: (Int) -> Unit,
@@ -36,16 +35,10 @@ internal fun WeekPager(
             if (settled != latestIndex) latestChange(settled)
         }
     }
-    HorizontalPager(state = pager, modifier = modifier, beyondViewportPageCount = 1,
+    HorizontalPager(state = pager, modifier = modifier, beyondViewportPageCount = 0,
         flingBehavior = PagerDefaults.flingBehavior(pager, snapAnimationSpec = tween(220)),
         key = { it }) { i ->
-        // Read the drag offset in the layer, so the grid is not recomposed on every frame.
-        Box(Modifier.fillMaxSize().graphicsLayer {
-            val distance = abs(pager.getOffsetDistanceInPages(i)).coerceAtMost(1f)
-            alpha = 1f - .16f * distance
-            scaleX = 1f - .018f * distance
-            scaleY = scaleX
-        }) { page(i) }
+        Box(Modifier.fillMaxSize()) { page(i) }
     }
 }
 

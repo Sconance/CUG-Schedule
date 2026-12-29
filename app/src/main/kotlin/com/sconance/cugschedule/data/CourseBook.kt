@@ -61,3 +61,10 @@ internal fun List<Course>.expand(term: Term, week: Int): List<Lesson> {
     return flatMap { it.lessons(term, week) }
         .sortedWith(compareBy(Lesson::date, Lesson::firstPeriod, Lesson::lastPeriod))
 }
+
+internal fun WeekSchedule.forPage(number: Int): WeekSchedule {
+    require(number in 1..term.weekCount)
+    if (number == week) return this
+    return WeekSchedule(term, number, term.firstMonday.plusWeeks(number - 1L), campus,
+        courses.expand(term, number), courses)
+}

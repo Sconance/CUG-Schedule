@@ -3,7 +3,7 @@
 package com.sconance.cugschedule.ui
 
 import androidx.compose.foundation.*
-import com.sconance.cugschedule.data.expand
+import com.sconance.cugschedule.data.forPage
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -110,6 +110,7 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
         if (next in 1..count) onAction(ScheduleAction.SelectWeek(next))
     }
     val scheme = MaterialTheme.colorScheme
+    val glass = LocalGlass.current
     val tint = options.background?.let { Color(it) }
     val base = tint?.let { lerp(it, scheme.background, .50f) } ?: scheme.background
     var weekPicker by remember { mutableStateOf(false) }
@@ -131,64 +132,69 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
                 }
             }
         })
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-        listOf(base, lerp(base, scheme.primaryContainer, .32f), scheme.background)))) {
+    val backdrop = if (glass && tint == null && options.photo == null) Modifier else Modifier.background(Brush.verticalGradient(
+        listOf(base, lerp(base, scheme.primaryContainer, .32f), scheme.background)))
+    Box(Modifier.fillMaxSize().then(backdrop)) {
         options.photo?.let { Wallpaper(it, options.photoOpacity / 100f) }
         Column(Modifier.fillMaxSize().statusBarsPadding().displayCutoutPadding()) {
-            Surface(color = scheme.surface.copy(alpha = .88f)) {
+            Surface(color = scheme.surface.copy(alpha = if (glass && options.photo == null) .30f else .88f)) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 2.dp)) {
-                    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            val currentWeek = state.currentWeek == state.week
-                            val rangeText = visibleMonday?.let { "${it.monthValue}/${it.dayOfMonth}–${it.plusDays(6).monthValue}/${it.plusDays(6).dayOfMonth}" }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(if (currentWeek) "${state.today.monthValue}/${state.today.dayOfMonth} 周${days[state.today.dayOfWeek.value-1]}"
-                                    else rangeText ?: "课程表",
-                                    Modifier.clickable(enabled = count > 0) { weekPicker = true },
-                                    fontSize = 17.sp, fontWeight = FontWeight.Bold, color = scheme.onSurface, maxLines = 1)
-                                if (!currentWeek && state.currentWeek != null) Text(" 今天",
-                                    Modifier.clickable { onAction(ScheduleAction.GoToToday) }.padding(horizontal = 4.dp, vertical = 6.dp),
-                                    color = scheme.primary, fontSize = 12.sp)
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("第${state.week}周 ▾", Modifier.clickable(enabled = count > 0) { weekPicker = true }.padding(end = 6.dp),
-                                    fontSize = 12.sp, color = scheme.onSurfaceVariant, maxLines = 1)
-                                Box(Modifier.weight(1f, fill = false)) {
-                                    Text((state.catalog.tables.find { it.id == state.activeTableId }?.name ?: "选择课表") + " ▾",
-                                        Modifier.clickable { tablePicker = true }, fontSize = 12.sp,
-                                        color = scheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    DropdownMenu(tablePicker, { tablePicker = false }) {
-                                        state.catalog.tables.forEach { table ->
-                                            DropdownMenuItem({ Text((if (table.id == state.activeTableId) "✓ " else "") +
-                                                table.name + " · " + table.campus.label()) }, {
-                                                tablePicker = false; onAction(ScheduleAction.SelectTable(table.id))
-                                            })
-                                        }
-                                        if (quickTables != null) {
-                                            HorizontalDivider()
-                                            DropdownMenuItem({ Text("管理所有课表") }, { tablePicker = false; quickTables() })
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val narrow = maxWidth < 192.dp + 155.dp * LocalDensity.current.fontScale
+                        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                val monday = visibleMonday
+                                val sunday = monday?.plusDays(6)
+                                val rangeText = remember(monday) { if (monday != null && sunday != null)
+                                    "%02d/%02d–%02d/%02d".format(java.util.Locale.ROOT, monday.monthValue,
+                                        monday.dayOfMonth, sunday.monthValue, sunday.dayOfMonth) else "课程表" }
+                                Text(rangeText, Modifier.clickable(enabled = count > 0) { weekPicker = true },
+                                    fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold,
+                                    color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("第${state.week}周 ▾", Modifier.clickable(enabled = count > 0) { weekPicker = true }.padding(end = 6.dp),
+                                        fontSize = 12.sp, color = scheme.onSurfaceVariant, maxLines = 1)
+                                    Box(Modifier.weight(1f, fill = false)) {
+                                        Text((state.catalog.tables.find { it.id == state.activeTableId }?.name ?: "选择课表") + " ▾",
+                                            Modifier.clickable { tablePicker = true }, fontSize = 12.sp,
+                                            color = scheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        DropdownMenu(tablePicker, { tablePicker = false }) {
+                                            state.catalog.tables.forEach { table ->
+                                                DropdownMenuItem({ Text((if (table.id == state.activeTableId) "✓ " else "") +
+                                                    table.name + " · " + table.campus.label()) }, {
+                                                    tablePicker = false; onAction(ScheduleAction.SelectTable(table.id))
+                                                })
+                                            }
+                                            if (quickTables != null) {
+                                                HorizontalDivider()
+                                                DropdownMenuItem({ Text("管理所有课表") }, { tablePicker = false; quickTables() })
+                                            }
                                         }
                                     }
                                 }
                             }
-                        }
-                        TextButton({ open(Editor.Form(null)) }, enabled = ready != null,
-                            contentPadding = PaddingValues(horizontal = 4.dp), modifier = Modifier.size(48.dp).semantics { contentDescription = "添加课程" }) {
-                            Text("＋", fontSize = 23.sp)
-                        }
-                        TextButton({ open(Editor.All) }, enabled = ready != null,
-                            contentPadding = PaddingValues(horizontal = 4.dp), modifier = Modifier.size(48.dp)) { Text("课程", fontSize = 13.sp) }
-                        TextButton({ if (quickSettings != null) quickSettings() else settings = true },
-                            contentPadding = PaddingValues(horizontal = 4.dp), modifier = Modifier.size(48.dp)) { Text("设置", fontSize = 13.sp) }
-                        Box {
-                            TextButton({ menu = true }, contentPadding = PaddingValues(horizontal = 4.dp),
-                                modifier = Modifier.size(48.dp).semantics { contentDescription = "更多课表操作" }) { Text("⋮", fontSize = 24.sp) }
-                            DropdownMenu(menu, { menu = false }, modifier = Modifier.heightIn(max = 480.dp)) {
-                                DropdownMenuItem({ Text("上一周") }, { menu = false; move(-1) }, enabled = state.week > 1)
-                                DropdownMenuItem({ Text("下一周") }, { menu = false; move(1) }, enabled = state.week < count)
-                                DropdownMenuItem({ Text("回到本周") }, { menu = false; onAction(ScheduleAction.GoToToday) }, enabled = count > 0)
-                                HorizontalDivider()
-                                imports { menu = false }
+                            Row(if (glass) Modifier.background(scheme.surface.copy(alpha = .76f), RoundedCornerShape(28.dp))
+                                .border(1.dp, scheme.surface, RoundedCornerShape(28.dp)) else Modifier) {
+                                TextButton({ open(Editor.Form(null)) }, enabled = ready != null,
+                                    contentPadding = PaddingValues(horizontal = 4.dp), modifier = Modifier.size(48.dp).semantics { contentDescription = "添加课程" }) {
+                                    Text("＋", fontSize = 23.sp)
+                                }
+                                if (!narrow) TextButton({ open(Editor.All) }, enabled = ready != null,
+                                    contentPadding = PaddingValues(horizontal = 4.dp), modifier = Modifier.size(48.dp)) { if (glass) GlassAction(false) else Text("课程", fontSize = 13.sp, maxLines = 1) }
+                                TextButton({ if (quickSettings != null) quickSettings() else settings = true },
+                                    contentPadding = PaddingValues(horizontal = 4.dp), modifier = Modifier.size(48.dp)) { if (glass || narrow) GlassAction(true) else Text("设置", fontSize = 13.sp, maxLines = 1) }
+                                Box {
+                                    TextButton({ menu = true }, contentPadding = PaddingValues(horizontal = 4.dp),
+                                        modifier = Modifier.size(48.dp).semantics { contentDescription = "更多课表操作" }) { Text("⋮", fontSize = 24.sp) }
+                                    DropdownMenu(menu, { menu = false }, modifier = Modifier.heightIn(max = 480.dp)) {
+                                        if (narrow) DropdownMenuItem({ Text("课程管理") }, { menu = false; open(Editor.All) }, enabled = ready != null)
+                                        DropdownMenuItem({ Text("上一周") }, { menu = false; move(-1) }, enabled = state.week > 1)
+                                        DropdownMenuItem({ Text("下一周") }, { menu = false; move(1) }, enabled = state.week < count)
+                                        DropdownMenuItem({ Text("回到本周") }, { menu = false; onAction(ScheduleAction.GoToToday) }, enabled = count > 0)
+                                        HorizontalDivider()
+                                        imports { menu = false }
+                                    }
+                                }
                             }
                         }
                     }
@@ -226,7 +232,8 @@ private fun DateLabel(date: LocalDate, campus: Campus, ink: Color) {
     val day = if (date.dayOfMonth == 1) date.monthValue.toString() + "/1" else date.dayOfMonth.toString()
     val change = remember(campus, date) { campus.changeOn(date) }
     @Composable fun label(text: String) {
-        Text(text, color = ink, fontWeight = FontWeight.Bold, fontSize = 12.sp,
+        Text(text, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+            color = ink, fontWeight = FontWeight.Bold, fontSize = 12.sp,
             lineHeight = 14.sp, maxLines = 1, softWrap = false)
     }
     if (change == null) {
@@ -287,7 +294,8 @@ private fun WeekGrid(week: WeekSchedule, today: LocalDate, options: DisplayOptio
     }
     var axis by remember(week.week, today, options.weekends) { mutableStateOf(today.takeIf { it in dates } ?: week.monday) }
     var selected by remember { mutableStateOf<List<Lesson>>(emptyList()) }
-    val side = if (options.showAxisTime) 40.dp else 27.dp
+    val glass = LocalGlass.current
+    val side = (if (options.showAxisTime) 40.dp else 27.dp) * LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
     val scheme = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().padding(horizontal = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -326,7 +334,7 @@ private fun WeekGrid(week: WeekSchedule, today: LocalDate, options: DisplayOptio
                     if (grid.gap(week.periods.size)) GapLabel(week.periods.size, week.periods.size, slot)
                 }
                 dates.forEach { date ->
-                    val blocks = grid.blocks.filter { it.item.date == date }
+                    val blocks = remember(grid, date) { grid.blocks.filter { it.item.date == date } }
                     Box(Modifier.weight(1f).height(slot * grid.height)
                         .background(if (date == axis) scheme.primaryContainer.copy(alpha = .36f) else scheme.surface.copy(alpha = .25f), RoundedCornerShape(10.dp))) {
                         week.periods.indices.forEach { index ->
@@ -346,12 +354,12 @@ private fun WeekGrid(week: WeekSchedule, today: LocalDate, options: DisplayOptio
                             val ghost = first in inactive
                             val accent = if (ghost) scheme.outline else options.color(first.courseId, first.name)
                             val color = if (ghost) scheme.surfaceVariant else if (options.softCards)
-                                lerp(accent, scheme.surface, .63f) else accent
+                                lerp(accent, scheme.surface, if (glass) .55f else .63f) else accent
                             val ink = if (color.luminance() > .18f) Color.Black else Color.White
                             val shape = RoundedCornerShape(options.cardRadius.dp)
                             Column(Modifier.offset(y = slot * top).fillMaxWidth(if (overlap) .4f else 1f)
                                 .height(slot * (bottom - top)).padding(1.5.dp).clip(shape).background(color)
-                                .border(1.dp, accent.copy(alpha = .6f), shape)
+                                .border(1.dp, if (glass) Color.White.copy(alpha = .55f) else accent.copy(alpha = .6f), shape)
                                 .combinedClickable(
                                     onClick = { selected = group },
                                     onLongClickLabel = "编辑课程",
@@ -364,13 +372,14 @@ private fun WeekGrid(week: WeekSchedule, today: LocalDate, options: DisplayOptio
                                 val title = (if (ghost) "非本周\n" else "") +
                                     (if (group.size > 1) "${group.size}门重叠\n" else "") +
                                     (first.campus?.takeIf { it != week.campus }?.let { "${it.label()}\n" } ?: "") + options.label(first)
-                                Text(title, Modifier.weight(1f, fill = false), color = ink,
+                                Text(title, Modifier.weight(1f, fill = false).fillMaxWidth(), color = ink,
+                                    textAlign = if (glass) TextAlign.Center else TextAlign.Start,
                                     fontSize = options.font.sp, lineHeight = (options.font + 3).sp,
                                     fontWeight = FontWeight.SemiBold, overflow = TextOverflow.Ellipsis)
                                 val timeSize = denseTimeFont(columnWidth.value * (if (overlap) .4f else 1f) - 9f,
                                     fontScale, minOf(options.font.toFloat(), 11f))
                                 if (options.time && !ghost && timeSize != null) week.timeOf(first)?.let {
-                                    Text(it.start.toString(), color = ink, fontSize = timeSize.sp,
+                                    Text(it.start.toString(), Modifier.fillMaxWidth(), textAlign = if (glass) TextAlign.Center else TextAlign.Start, color = ink, fontSize = timeSize.sp,
                                         lineHeight = (timeSize + 2).sp, maxLines = 1, softWrap = false,
                                         overflow = TextOverflow.Clip)
                                 }
@@ -399,7 +408,7 @@ private fun WeekGrid(week: WeekSchedule, today: LocalDate, options: DisplayOptio
         }
     }
     fun dismiss() { selected = emptyList(); selectedExams = emptyList() }
-    if (selected.isNotEmpty() || selectedExams.isNotEmpty()) FormPageDialog(onDismissRequest = ::dismiss,
+    if (selected.isNotEmpty() || selectedExams.isNotEmpty()) FormPageDialog(onDismissRequest = ::dismiss, sheet = glass,
         confirmButton = {
             val singleExam = selectedExams.singleOrNull()
             val singleCourse = selected.singleOrNull()?.let { lesson -> week.courses.find { it.id == lesson.courseId } }
@@ -504,11 +513,4 @@ internal fun denseTimeFont(availableDp: Float, scale: Float, preferred: Float): 
     if (availableDp <= 0 || scale <= 0) return null
     val size = minOf(preferred, availableDp / (3.2f * scale))
     return size.takeIf { it >= 7f }
-}
-
-internal fun WeekSchedule.forPage(number: Int): WeekSchedule {
-    require(number in 1..term.weekCount)
-    if (number == week) return this
-    return WeekSchedule(term, number, term.firstMonday.plusWeeks(number - 1L), campus,
-        courses.expand(term, number), courses)
 }
