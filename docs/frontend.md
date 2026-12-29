@@ -123,3 +123,8 @@ Meeting、LessonSlot 和 Lesson 的 campus 为空时跟随课表，非空时固�
 ImportHost 拦截手动课程提交，使用 courseConflicts 在副本上应用变更。ExamScreen 对单场编辑使用 examConflicts，按关联课表逐张加载考试日期所在周。两者通过 ConflictDialog 返回修改或确认保存。新前端需保留这两条检查路径，不要直接写入存储。
 
 同一天两个时间区间满足 startA < endB 且 startB < endA 才冲突。按实际校区、日期和作息换算，连堂课按整段计算，不增加跨校区通勤时间。扫描真实课次，忽略停课、调走的原课与编辑对象自身。考试还会检查本考试表及关联课表下的其他考试表。时间待定或格式无法解析的考试不参与时间比较。已存在的完全重复考试和非法时间仍由输入校验拦截。此流程不改变教务及 ICS 批量导入的预览规则。
+
+
+## 课程信息
+
+CourseDraft.info 与 ImportedLesson.info 共用 CourseInfo，包含 credits（非负十进制文本）、code（保留前导零）、teachingClass、assessment 和 notes。空字符串表示未填写。按课程保存，所有时段和调课共享。详情从 week.courses 按 lesson.courseId 获取。添加和整门编辑页面展开课程信息填写，清空后保存即可删除字段。旧存档缺少这些键时默认留空。

@@ -76,7 +76,9 @@ class LocalCourseStore(private val directory: File, private val showSamples: Boo
                 LessonChange(c.getString("occurrence"), week, target)
             }
             Course(row.getString("id"), CourseDraft(row.getString("name"), meetings,
-                row.optString("teacher").ifBlank { null }), exceptions,
+                row.optString("teacher").ifBlank { null }, CourseInfo(
+                    row.optString("credits"), row.optString("code"), row.optString("teachingClass"),
+                    row.optString("assessment"), row.optString("notes"))), exceptions,
                 row.optString("schoolName").ifBlank { null }, row.optBoolean("edited"))
         }
     }
@@ -101,6 +103,9 @@ class LocalCourseStore(private val directory: File, private val showSamples: Boo
             }
             rows.put(JSONObject().put("schoolName", schoolName).put("edited", edited)
                 .put("changes", exceptions).put("id", id).put("name", details.name)
+                .put("credits", details.info.credits).put("code", details.info.code)
+                .put("teachingClass", details.info.teachingClass).put("assessment", details.info.assessment)
+                .put("notes", details.info.notes)
                 .put("teacher", details.teacher).put("meetings", slots))
         }
         return rows.toString()

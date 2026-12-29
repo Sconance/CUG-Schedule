@@ -22,10 +22,29 @@ data class Meeting(
     val campus: Campus? = null
 )
 
+data class CourseInfo(
+    val credits: String = "",
+    val code: String = "",
+    val teachingClass: String = "",
+    val assessment: String = "",
+    val notes: String = ""
+) {
+    val validCredits get() = credits.isBlank() || credits.trim().matches(Regex("[0-9]+([.][0-9]+)?"))
+
+    fun normalized() = CourseInfo(credits.trim(), code.trim(), teachingClass.trim(), assessment.trim(), notes.trim())
+
+    fun fillFrom(other: CourseInfo) = CourseInfo(
+        credits.ifBlank { other.credits }, code.ifBlank { other.code },
+        teachingClass.ifBlank { other.teachingClass }, assessment.ifBlank { other.assessment },
+        notes.ifBlank { other.notes }
+    )
+}
+
 data class CourseDraft(
     val name: String,
     val meetings: List<Meeting>,
-    val teacher: String? = null
+    val teacher: String? = null,
+    val info: CourseInfo = CourseInfo()
 )
 
 data class Course(val id: String, val details: CourseDraft, val changes: List<LessonChange> = emptyList(),
@@ -49,7 +68,7 @@ sealed interface CourseEdit {
     data class Delete(val id: String) : CourseEdit
 }
 
-enum class CourseIssue { NAME, NO_MEETINGS, PERIODS, WEEKS, BEFORE_START, OVERLAP, OUTSIDE_TERM, ACTIVE_CHANGE, NOT_FOUND, STORAGE }
+enum class CourseIssue { NAME, CREDITS, NO_MEETINGS, PERIODS, WEEKS, BEFORE_START, OVERLAP, OUTSIDE_TERM, ACTIVE_CHANGE, NOT_FOUND, STORAGE }
 
 sealed interface CourseResult {
     data object Saving : CourseResult

@@ -193,7 +193,8 @@ internal fun Campus.label() = if (this == Campus.FUTURE_CITY) "未来城" else "
 
 private fun ImportedLesson.label() =
     "${slot.date} 第 ${slot.firstPeriod}–${slot.lastPeriod} 节 · " +
-        listOfNotNull(name, teacher, slot.campus?.label() ?: "跟随课表", slot.room).joinToString(" · ")
+        listOfNotNull(name, teacher, slot.campus?.label() ?: "跟随课表", slot.room).joinToString(" · ") +
+        info.summary().let { if (it.isBlank()) "" else "\n$it" }
 
 @Composable
 private fun PreviewScreen(plan: ImportPreview, back: () -> Unit, send: (ScheduleAction) -> Unit) {
@@ -265,7 +266,7 @@ private fun PreviewScreen(plan: ImportPreview, back: () -> Unit, send: (Schedule
     }
 }
 
-private fun CourseDraft.summary() = listOfNotNull(teacher, meetings.joinToString("；") {
+private fun CourseDraft.summary() = listOfNotNull(teacher, info.summary().takeIf { it.isNotBlank() }, meetings.joinToString("；") {
     "周${"一二三四五六日"[it.day.value - 1]} ${it.firstPeriod}–${it.lastPeriod}节 " +
         "${it.weeks.sorted().joinToString(",")}周 ${it.campus?.label() ?: "跟随课表"} ${it.room.orEmpty()}"
 }).joinToString(" · ")

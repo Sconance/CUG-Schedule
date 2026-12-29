@@ -5,7 +5,7 @@ sealed interface ImportTarget {
     data class New(val table: TableEdit.Create) : ImportTarget
 }
 
-data class ImportedLesson(val name: String, val teacher: String?, val slot: LessonSlot)
+data class ImportedLesson(val name: String, val teacher: String?, val slot: LessonSlot, val info: CourseInfo = CourseInfo())
 data class ParsedSchedule(val lessons: List<ImportedLesson>, val warnings: List<String>, val complete: Boolean = true)
 
 fun interface ScheduleSource {
@@ -49,7 +49,14 @@ class ImportPreview internal constructor(
 }
 
 internal fun List<ImportedLesson>.asDrafts(term: Term, campus: Campus): List<CourseDraft> {
-    return groupBy { it.name to it.teacher }.flatMap { (key, rows) ->
+    return groupBy { it.name to it.teacher }.values.flatMap { same ->
+        val code = same.map { it.info.code }.filter { it.isNotBlank() }.distinct().singleOrNull()
+        val section = same.map { it.info.teachingClass }.filter { it.isNotBlank() }.distinct().singleOrNull()
+        same.groupBy { (it.info.code.ifBlank { code.orEmpty() }) to
+            it.info.teachingClass.ifBlank { section.orEmpty() } }.values
+    }.flatMap { rows ->
+        val first = rows.first()
+        val info = rows.fold(CourseInfo()) { acc, row -> acc.fillFrom(row.info) }
         val groups = mutableListOf<MutableList<Meeting>>()
         for ((pattern, dates) in rows.groupBy {
             val s = it.slot
@@ -61,7 +68,7 @@ internal fun List<ImportedLesson>.asDrafts(term: Term, campus: Campus): List<Cou
             } ?: mutableListOf<Meeting>().also { groups.add(it) }
             group.add(meeting)
         }
-        groups.map { CourseDraft(key.first, it, key.second) }
+        groups.map { CourseDraft(first.name, it, first.teacher, info) }
     }
 }
 

@@ -19,7 +19,7 @@ internal fun buildPreview(
             warnings.add("${it.name} ${s.date} 课程名、日期或节次无效")
             null
         } else ImportedLesson(it.name.trim(), it.teacher?.trim()?.ifBlank { null },
-            s.copy(room = s.room?.trim()?.ifBlank { null }))
+            s.copy(room = s.room?.trim()?.ifBlank { null }), it.info.normalized())
     }
     fun Lesson.row() = ImportedLesson(name, teacher, slot())
     val sync = if (school) compareSchool(table, baseline, valid, warnings,
@@ -28,7 +28,7 @@ internal fun buildPreview(
     val occupied = mutableMapOf<java.time.LocalDate, MutableList<Pair<ImportedLesson, Boolean>>>()
     fun add(row: ImportedLesson, existing: Boolean) {
         occupied.getOrPut(row.slot.date) { mutableListOf() }.add(row to existing)
-        seen.add(row)
+        seen.add(row.copy(info = CourseInfo()))
     }
     for (week in valid.mapNotNull { term.weekOn(it.slot.date) }.distinct()) {
         for (course in baseline) {
@@ -42,7 +42,7 @@ internal fun buildPreview(
     val incoming = mutableListOf<ImportedLesson>()
     for (row in valid.sortedWith(compareBy({ it.slot.date }, { it.slot.firstPeriod }))) {
         if (row in sync.handled) continue
-        if (row in seen) {
+        if (row.copy(info = CourseInfo()) in seen) {
             duplicates.add(row)
             continue
         }

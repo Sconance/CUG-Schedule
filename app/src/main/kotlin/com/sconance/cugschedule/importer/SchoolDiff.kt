@@ -38,7 +38,7 @@ internal fun compareSchool(table: Timetable, baseline: List<Course>, rows: List<
             }
             continue
         }
-        if (drafts.size == previous.size && drafts.all { d -> previous.any { it.details.sameSchedule(d) } }) continue
+        if (drafts.size == previous.size && drafts.all { d -> previous.any { it.details.sameSchedule(d) && d.info.fillFrom(it.details.info) == it.details.info } }) continue
         diff.handled.addAll(entries)
         if (!complete) continue
         val old = previous.singleOrNull()
@@ -64,7 +64,7 @@ internal fun compareSchool(table: Timetable, baseline: List<Course>, rows: List<
             }
             batch[slot.date].orEmpty().filter { it.name != name }.forEach { check(it, false) }
         }
-        diff.revisions.add(Revision(old, draft, conflicts.distinctBy { it.incoming to it.other }))
+        diff.revisions.add(Revision(old, draft.copy(info = draft.info.fillFrom(old.details.info)), conflicts.distinctBy { it.incoming to it.other }))
     }
     if (complete) for (old in baseline) {
         val name = old.schoolName ?: continue

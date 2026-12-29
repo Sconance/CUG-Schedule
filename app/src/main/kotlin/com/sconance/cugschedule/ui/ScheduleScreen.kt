@@ -248,6 +248,7 @@ private fun WeekGrid(week: WeekSchedule, today: LocalDate, options: DisplayOptio
                     lesson.room?.let { Text("教室  $it") }
                     lesson.teacher?.let { Text("教师  $it") }
                     week.courses.find { it.id == lesson.courseId }?.let { course ->
+                        CourseInfoText(course.details.info)
                         fun edit(page: Editor) { dismiss(); open(page) }
                         Row {
                             TextButton({ edit(Editor.Form(course)) }) { Text("编辑整门课") }

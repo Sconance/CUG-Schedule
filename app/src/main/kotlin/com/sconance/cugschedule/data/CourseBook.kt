@@ -4,6 +4,7 @@ import com.sconance.cugschedule.contract.*
 import java.util.UUID
 
 internal fun CourseDraft.validate(term: Term, campus: Campus, allowOverlap: Boolean = false): CourseResult.Failed? {
+    if (!info.validCredits) return CourseResult.Failed(CourseIssue.CREDITS)
     if (name.isBlank()) return CourseResult.Failed(CourseIssue.NAME)
     if (meetings.isEmpty()) return CourseResult.Failed(CourseIssue.NO_MEETINGS)
     meetings.forEachIndexed { i, m ->
@@ -21,6 +22,7 @@ internal fun CourseDraft.validate(term: Term, campus: Campus, allowOverlap: Bool
 
 private fun CourseDraft.normalized() = copy(
     name = name.trim(),
+    info = info.normalized(),
     teacher = teacher?.trim()?.ifEmpty { null },
     meetings = meetings.map { it.copy(room = it.room?.trim()?.ifEmpty { null }, weeks = it.weeks.toSortedSet()) }
 )

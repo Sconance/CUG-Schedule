@@ -25,11 +25,31 @@ internal const val GRID_SCRIPT = """
       const s = Array.from(b.querySelectorAll('[title]')).find(e=>e.title.trim()===k);
       return s && s.closest('p') ? s.closest('p').textContent.trim() : '';
     };
+    const detail = (...labels) => {
+      for (const p of b.querySelectorAll('p')) {
+        if (!p.getClientRects().length) continue;
+        const text = p.innerText.trim();
+        const tags = [p, ...p.querySelectorAll('[title]')].map(el =>
+          (el.getAttribute('title') || '').replace(/[：:\s]+$/g,''));
+        for (const label of labels) {
+          const prefix = new RegExp('^' + label + '\\s*[:：]\\s*');
+          if (tags.includes(label) || prefix.test(text)) {
+            const value = text.replace(prefix,'').trim();
+            if (value && value !== label) return value;
+          }
+        }
+      }
+      return '';
+    };
     const title = b.querySelector('.title');
     const font = b.querySelector('.title font') || title || b;
     const style = doc.defaultView.getComputedStyle(font);
     rows.push({cell:b.closest('td').id, name:title?title.textContent.trim():'',
       time:field('节/周'), teacher:field('教师'), room:field('上课地点'), campus:field('上课校区') || field('校区'),
+      credits:detail('学分','课程学分'), code:detail('课程代码','课程编号','课程号'),
+      teachingClass:detail('教学班名称','教学班','教学班号'),
+      assessment:detail('考核方式','考试方式','考核类型','考核形式'),
+      notes:detail('备注','课程备注','教学班备注','上课备注'),
       pending:style.color==='rgb(255, 0, 0)' || style.fontStyle==='italic'});
   }
   return {rows:rows, other:/其[它他]课程[：:]\s*\S/.test(grid.innerText)};
@@ -80,6 +100,14 @@ class CugSource(private val json: String) : ScheduleSource {
                     }))
                 }
                 require(weeks.isNotEmpty())
+                fun value(key: String) = if (row.isNull(key)) "" else row.optString(key).trim()
+                val info = CourseInfo(value("credits").removeSuffix("学分").trim().replace('．', '.'),
+                    value("code"), value("teachingClass"), value("assessment"), value("notes")).let {
+                    if (it.validCredits) it else {
+                        warnings.add("$name 学分格式无法识别，已留空")
+                        it.copy(credits = "")
+                    }
+                }
                 val location = row.optString("room").trim()
                 val hint = (row.optString("campus") + " " + location).replace(Regex("""[\s\u00a0]"""), "")
                 val campus = when {
@@ -99,7 +127,7 @@ class CugSource(private val json: String) : ScheduleSource {
                         warnings.add("$name 部分日期不在目标学期，已跳过")
                         continue
                     }
-                    lessons.add(ImportedLesson(name, row.optString("teacher"), LessonSlot(date, first, last, room, campus)))
+                    lessons.add(ImportedLesson(name, row.optString("teacher"), LessonSlot(date, first, last, room, campus), info))
                 }
             } catch (e: ImportError) {
                 throw e

@@ -1,6 +1,8 @@
 package com.sconance.cugschedule.ui
 
 import android.app.DatePickerDialog
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -31,6 +33,7 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
     val failed = result as? CourseResult.Failed
     val error = failed?.let {
         (it.meetingIndex?.let { i -> "时段 ${i+1} · " } ?: "") + when (it.issue) {
+            CourseIssue.CREDITS -> "学分请填写非负数字，例如 2.5"
             CourseIssue.NAME -> "请填写课程名称"
             CourseIssue.PERIODS -> "节次超出校区作息范围"
             CourseIssue.WEEKS -> "请至少选择一周"
@@ -54,6 +57,7 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                         val draft = course.details
                         Text(draft.name, style = MaterialTheme.typography.titleMedium)
                         draft.teacher?.let { Text(it) }
+                        CourseInfoText(draft.info)
                         draft.meetings.forEach { m ->
                             Text("周${days[m.day.value-1]} 第${m.firstPeriod}–${m.lastPeriod}节 ${(m.campus ?: week.campus).label()} ${m.room.orEmpty()} · ${m.weeks.sorted().joinToString(",")}周")
                         }
@@ -120,6 +124,7 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(draft.name, { draft = draft.copy(name = it) }, label = { Text("课程名称") }, singleLine = true)
                         OutlinedTextField(draft.teacher.orEmpty(), { draft = draft.copy(teacher = it) }, label = { Text("老师") }, singleLine = true)
+                        CourseInfoFields(draft.info) { draft = draft.copy(info = it) }
                         draft.meetings.forEachIndexed { i, m ->
                             fun update(value: Meeting) {
                                 draft = draft.copy(meetings = draft.meetings.toMutableList().apply { set(i, value) })
@@ -168,7 +173,7 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                     Column {
                         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         TextButton({ submit(if (course == null) CourseEdit.Add(draft) else CourseEdit.Update(course.id, draft)) },
-                            enabled = !saving && draft.name.isNotBlank() && draft.meetings.all { it.weeks.isNotEmpty() }) { Text("保存") }
+                            enabled = !saving && draft.info.validCredits && draft.name.isNotBlank() && draft.meetings.all { it.weeks.isNotEmpty() }) { Text("保存") }
                     }
                 }, dismissButton = { TextButton(close) { Text("取消") } })
         }
@@ -209,4 +214,33 @@ private fun CampusChoice(selected: Campus?, default: Campus, date: LocalDate, fi
     if (last > periods.size) Text("该校区仅有 ${periods.size} 节，请重新选择结束节次", color = MaterialTheme.colorScheme.error)
     else Text("$date · ${periods[first-1].start}–${periods[last-1].end}", style = MaterialTheme.typography.bodySmall)
     return periods.size
+}
+
+
+internal fun CourseInfo.summary() = listOf(
+    "学分" to credits, "课程代码" to code, "教学班" to teachingClass,
+    "考核方式" to assessment, "备注" to notes
+).filter { it.second.isNotBlank() }.joinToString("\n") { "${it.first}  ${it.second}" }
+
+@Composable
+internal fun CourseInfoText(info: CourseInfo) {
+    val text = info.summary()
+    if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.bodyMedium)
+}
+
+@Composable
+private fun CourseInfoFields(info: CourseInfo, change: (CourseInfo) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    TextButton({ expanded = !expanded }) { Text(if (expanded) "收起课程信息" else "学分、课程代码、教学班、考核和备注 ▾") }
+    if (!expanded) {
+        CourseInfoText(info)
+        return
+    }
+    OutlinedTextField(info.credits, { change(info.copy(credits = it)) }, label = { Text("学分") },
+        singleLine = true, isError = !info.validCredits, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+    if (!info.validCredits) Text("请填写非负数字，例如 2.5", color = MaterialTheme.colorScheme.error)
+    OutlinedTextField(info.code, { change(info.copy(code = it)) }, label = { Text("课程代码") }, singleLine = true)
+    OutlinedTextField(info.teachingClass, { change(info.copy(teachingClass = it)) }, label = { Text("教学班") }, singleLine = true)
+    OutlinedTextField(info.assessment, { change(info.copy(assessment = it)) }, label = { Text("考核方式") }, singleLine = true)
+    OutlinedTextField(info.notes, { change(info.copy(notes = it)) }, label = { Text("备注") }, minLines = 2, maxLines = 5)
 }
