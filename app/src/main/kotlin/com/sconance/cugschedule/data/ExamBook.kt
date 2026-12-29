@@ -10,7 +10,8 @@ import java.util.UUID
 
 internal data class ExamTable(
     val name: String, val rows: List<Exam>, val targets: Set<String>,
-    val id: String = UUID.randomUUID().toString()
+    val id: String = UUID.randomUUID().toString(),
+    val manual: Map<Exam, Exam> = emptyMap()
 )
 
 internal fun List<ExamTable>.forWeek(tableId: String, monday: LocalDate) =
@@ -34,12 +35,21 @@ internal class ExamBook(private val context: Context) {
         return prefs.all.filterKeys { it.startsWith("list:") }.map { (key, raw) ->
             val obj = JSONObject(raw as String)
             val ids = obj.getJSONArray("targets")
+            val manualRows = obj.optJSONArray("manual") ?: JSONArray()
+            val manual = (0 until manualRows.length()).associate { i ->
+                val pair = manualRows.getJSONObject(i)
+                fun exam(key: String) = Exam(examFields.keys.associateWith { pair.getJSONObject(key).getString(it) })
+                exam("current") to exam("source")
+            }
             ExamTable(obj.getString("name"), if (obj.has("data")) parseExams(obj.getString("data")) else emptyList(),
-                List(ids.length()) { ids.getString(it) }.toSet(), key.removePrefix("list:"))
+                List(ids.length()) { ids.getString(it) }.toSet(), key.removePrefix("list:"), manual)
         }.sortedBy { it.name }
     }
 
     private fun encode(entry: ExamTable) = JSONObject().put("name", entry.name)
+        .put("manual", JSONArray(entry.manual.map { (current, source) ->
+            JSONObject().put("current", JSONObject(current.fields)).put("source", JSONObject(source.fields))
+        }))
         .put("targets", JSONArray(entry.targets)).put("data", entry.rows.takeIf { it.isNotEmpty() }?.let(::encodeExams)).toString()
 
     fun save(entry: ExamTable) {
@@ -55,11 +65,14 @@ internal fun ExamTable.changeExam(original: Exam?, replacement: Exam?): ExamTabl
     require(original != null || replacement != null)
     require(original == null || original in rows)
     val other = rows.filterNot { it == original }
-    if (replacement == null) return copy(rows = other)
+    val kept = manual.filterKeys { it != original }
+    if (replacement == null) return copy(rows = other, manual = kept)
     require(replacement !in other) { "这场考试已经存在" }
     require(other.all { it.term == replacement.term }) { "同一考试表只能包含一个学期" }
     val updated = other + replacement
     val json = encodeExams(updated)
     require(json.length <= MAX_BYTES) { "考试表过大，请新建考试表" }
-    return copy(rows = parseExams(json))
+    val normalized = parseExams(json)
+    val saved = normalized.singleOrNull { it !in other } ?: throw IllegalArgumentException("这场考试已经存在")
+    return copy(rows = normalized, manual = kept + (saved to (original?.let { manual[it] ?: it } ?: saved)))
 }

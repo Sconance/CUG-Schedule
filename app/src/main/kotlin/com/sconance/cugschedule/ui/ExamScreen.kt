@@ -86,7 +86,7 @@ internal fun ExamScreen(active: Timetable?, tables: List<Timetable>, entries: Li
     val back = { if (preview != null) preview = null else close() }
     BackHandler { back() }
     if (browser) {
-        CugBrowser(onClose = { browser = false }, onExams = { preview = it; browser = false })
+        CugBrowser(onClose = { browser = false }, onExams = { preview = it.distinctSessions(); browser = false })
         return
     }
     if (editing) ExamDestination(entries, tables, active, if (preview == null) current else null,
@@ -220,12 +220,21 @@ internal fun ExamScreen(active: Timetable?, tables: List<Timetable>, entries: Li
 private fun ExamDestination(entries: List<ExamTable>, tables: List<Timetable>, active: Timetable?,
                             original: ExamTable?, rows: List<Exam>, close: () -> Unit,
                             finish: (ExamTable) -> Unit) {
-    var target by remember { mutableStateOf(original) }
+    val eligible = remember(entries, rows) {
+        entries.filter { it.rows.isEmpty() || it.rows.first().term == rows.firstOrNull()?.term }
+    }
+    var target by remember {
+        mutableStateOf(original ?: eligible.singleOrNull { it.rows.isNotEmpty() })
+    }
+    val plan = remember(target, rows) { if (original == null) target?.compareExams(rows) else null }
+    var selected by remember(target) { mutableStateOf(emptySet<Exam>()) }
+    val merged = remember(plan, selected, rows) { plan?.merge(requireNotNull(target), selected) ?: rows }
+    val tooLarge = remember(merged) { encodeExams(merged).length > MAX_BYTES }
     var name by remember(target) { mutableStateOf(target?.name ?: rows.first().term) }
     var ids by remember(target) { mutableStateOf(target?.targets ?: setOfNotNull(active?.id)) }
     val duplicate = entries.any { it.id != target?.id && it.name == name.trim() }
     val outside = tables.filter { it.id in ids }.filter { table ->
-        rows.any { exam ->
+        merged.any { exam ->
             val date = runCatching { java.time.LocalDate.parse(exam.time.take(10)) }.getOrNull()
             date == null || table.term.weekOn(date) == null
         }
@@ -234,13 +243,44 @@ private fun ExamDestination(entries: List<ExamTable>, tables: List<Timetable>, a
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (original == null) {
                 FilterChip(target == null, { target = null }, { Text("新建考试表") })
-                entries.forEach { entry ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                eligible.forEach { entry ->
+                    Row(Modifier.fillMaxWidth().clickable { target = entry }, verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(target?.id == entry.id, { target = entry })
-                        Text("替换 · ${entry.name}（${entry.rows.size} 场）")
+                        Text("同步到 · ${entry.name}（${entry.rows.size} 场）")
                     }
                 }
-                if (target != null) Text("将替换原考试表，所有关联课表都会更新。", color = MaterialTheme.colorScheme.error)
+                if (eligible.size < entries.size) Text("仅列出同学期考试表和空表")
+                if (plan != null) {
+                    Text("新增 " + plan.additions.size + " 场 · 重复 " + plan.duplicates +
+                        " 场 · 已选更新 " + selected.size + " 场", fontWeight = FontWeight.Bold)
+                    Text("勾选要更新的考试。未勾选、手动维护和教务未列出的考试都会保留。")
+                    if (plan.additions.isEmpty() && plan.updates.none { !it.locked } && plan.ambiguous.isEmpty())
+                        Text("没有需要同步的考试。", color = MaterialTheme.colorScheme.primary)
+                    plan.additions.forEach { Text("新增 · " + it.name + "  " + it.time) }
+                    plan.updates.forEach { update ->
+                        val old = update.before
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (!update.locked) Checkbox(old in selected, {
+                                        selected = if (it) selected + old else selected - old
+                                    })
+                                    Text((if (update.locked) "手动维护，保留 · " else "更新 · ") + old.name,
+                                        fontWeight = FontWeight.Bold)
+                                }
+                                val session = listOf("ksmc", "jxbmc").mapNotNull { old.fields[it]?.ifBlank { null } }
+                                if (session.isNotEmpty()) Text(session.joinToString(" · "))
+                                if ("kssj" !in update.changes) Text(old.time)
+                                update.changes.forEach { key ->
+                                    fun value(exam: Exam) = exam.fields[key].orEmpty().ifBlank { "待定" }
+                                    Text(examFields.getValue(key) + "  " + value(old) + " → " + value(update.after))
+                                }
+                            }
+                        }
+                    }
+                    plan.ambiguous.forEach { Text("多场考试无法唯一匹配，已跳过 · " + it.name + "  " + it.time) }
+                }
+                if (tooLarge) Text("合并后考试表过大，请新建考试表", color = MaterialTheme.colorScheme.error)
             }
             OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("考试表名称") }, singleLine = true, isError = duplicate)
             if (duplicate) Text("名称已使用，请改名或选择原考试表", color = MaterialTheme.colorScheme.error)
@@ -257,10 +297,10 @@ private fun ExamDestination(entries: List<ExamTable>, tables: List<Timetable>, a
         }
     }, confirmButton = {
         TextButton({
-            finish(target?.copy(name = name.trim(), rows = rows, targets = ids)
+            finish(target?.copy(name = name.trim(), rows = merged, targets = ids)
                 ?: ExamTable(name.trim(), rows, ids))
-        }, enabled = name.isNotBlank() && !duplicate) {
-            Text(if (original == null && target != null) "确认替换" else "保存")
+        }, enabled = name.isNotBlank() && !duplicate && !tooLarge) {
+            Text(if (original == null && target != null) "确认同步" else "保存")
         }
     }, dismissButton = { TextButton(close) { Text("取消") } })
 }

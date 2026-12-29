@@ -261,7 +261,7 @@ private fun PreviewScreen(plan: ImportPreview, back: () -> Unit, send: (Schedule
                 Pick("更新 · ${change.after.name}", id, choice.updates, include || id !in flagged) {
                     choice = choice.copy(updates = it)
                 }
-                Text("本地  " + change.before.details.summary())
+                Text("本地  " + change.before.details.name + " · " + change.before.details.summary())
                 Text("教务  " + change.after.summary())
                 change.conflicts.forEach {
                     Text("冲突 · " + it.incoming.label() + "\n与 " + it.other.label(),

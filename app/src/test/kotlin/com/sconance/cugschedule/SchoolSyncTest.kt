@@ -84,4 +84,36 @@ class SchoolSyncTest {
         r.confirmImport(plan, choice = SyncChoice(links = setOf(id)))
         assertEquals(id, repo().previewImport(grid(changed), target).revisions.single().before.id)
     }
+
+    private fun section(name: String, group: String, day: Int, code: String = "001A") =
+        row(name, day = day).dropLast(1) + ""","code":"$code","teachingClass":"$group"}"""
+
+    @Test fun renamedCourseMatchesOnlyItsOwnClass() = runTest {
+        val r = repo()
+        val a = section("实验", "01", 1)
+        val b = section("实验", "02", 2)
+        r.confirmImport(r.previewImport(grid(a, b), target))
+        val changed = section("实验新版", "01", 3, "001a")
+        val plan = repo().previewImport(grid(changed, b), target)
+        val old = plan.revisions.single().before
+        assertEquals("01", old.details.info.teachingClass)
+        assertTrue(plan.missing.isEmpty() && plan.lessons.isEmpty())
+        r.confirmImport(plan, choice = SyncChoice(updates = setOf(old.id)))
+        val again = repo().previewImport(grid(changed, b), target)
+        assertEquals(6, again.duplicates.size)
+        assertTrue(again.revisions.isEmpty() && again.missing.isEmpty())
+        val newClass = repo().previewImport(grid(changed, b, section("实验", "03", 2)), target)
+        assertEquals("03", newClass.courses(true).single().info.teachingClass)
+        assertTrue(newClass.conflicts.isNotEmpty())
+    }
+
+    @Test fun localCourseIdentitySurvivesManualChanges() = runTest {
+        val r = repo()
+        val a = section("实验", "01", 1)
+        r.confirmImport(r.previewImport(grid(a), target))
+        val old = r.loadWeek("demo", 1).courses.single()
+        r.editCourse("demo", CourseEdit.Update(old.id, old.details.copy(name = "本地", info = CourseInfo(code = "X"))))
+        val plan = repo().previewImport(grid(section("改名", "01", 3)), target)
+        assertTrue(plan.lessons.isEmpty() && plan.revisions.isEmpty() && plan.missing.isEmpty())
+    }
 }

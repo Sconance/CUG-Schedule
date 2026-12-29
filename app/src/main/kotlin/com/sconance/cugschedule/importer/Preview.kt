@@ -24,17 +24,20 @@ internal fun buildPreview(
     fun Lesson.row() = ImportedLesson(name, teacher, slot())
     val sync = if (school) compareSchool(table, baseline, valid, warnings,
         parsed.complete && valid.size == parsed.lessons.size && valid.isNotEmpty()) else SchoolDiff()
-    val seen = mutableSetOf<ImportedLesson>()
+    val seen = mutableMapOf<ImportedLesson, MutableList<CourseInfo>>()
+    fun mark(row: ImportedLesson) {
+        seen.getOrPut(row.copy(info = CourseInfo())) { mutableListOf() }.add(row.info)
+    }
     val occupied = mutableMapOf<java.time.LocalDate, MutableList<Pair<ImportedLesson, Boolean>>>()
     fun add(row: ImportedLesson, existing: Boolean) {
         occupied.getOrPut(row.slot.date) { mutableListOf() }.add(row to existing)
-        seen.add(row.copy(info = CourseInfo()))
+        mark(row)
     }
     for (week in valid.mapNotNull { term.weekOn(it.slot.date) }.distinct()) {
         for (course in baseline) {
             // A re-import must not resurrect the original occurrence of a cancelled or moved class.
-            course.regularLessons(term, week).forEach { seen.add(it.row()) }
-            course.lessons(term, week).forEach { add(it.row(), true) }
+            course.regularLessons(term, week).forEach { mark(it.row().copy(info = course.details.info)) }
+            course.lessons(term, week).forEach { add(it.row().copy(info = course.details.info), true) }
         }
     }
     val duplicates = mutableListOf<ImportedLesson>()
@@ -42,7 +45,7 @@ internal fun buildPreview(
     val incoming = mutableListOf<ImportedLesson>()
     for (row in valid.sortedWith(compareBy({ it.slot.date }, { it.slot.firstPeriod }))) {
         if (row in sync.handled) continue
-        if (row.copy(info = CourseInfo()) in seen) {
+        if (seen[row.copy(info = CourseInfo())].orEmpty().any { !school || it.compatible(row.info) }) {
             duplicates.add(row)
             continue
         }

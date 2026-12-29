@@ -102,7 +102,7 @@ ScheduleScreen(
 
 导入成功后点「调整课表设置」，或从「设置 → 课表管理」进入 TableSettings。通过 SelectTable 切换当前课表。TableEdit.Configure 一次保存名称、开学日、总周数、校区、当前周校准和默认选择。第一周从开学日期所在周的周一开始。手动校准以今天所在周为基准，修改开学日将关闭校准。普通课程随教学周移动，调补课目标和考试保留实际日期。若课次超出校区或学期范围，保存失败并保留原设置。
 
-ExamBook 管理命名考试表，ExamTable.targets 是关联课表 ID 集合。ExamScreen 负责导入预览、替换、重命名、关联和删除。ImportHost 通过 exams 提供 forWeek 结果。ExamGrid 按考试当天作息换算起止位置，课间端点按需展开，同一时段课程与考试分栏。隐藏周末或时间格式无法识别时仍保留摘要入口。详见 [考试安排](import.md#考试安排)。
+ExamBook 管理命名考试表，ExamTable.targets 是关联课表 ID 集合。ExamScreen 负责导入预览、增量同步、重命名、关联和删除。ImportHost 通过 exams 提供 forWeek 结果。ExamGrid 按考试当天作息换算起止位置，课间端点按需展开，同一时段课程与考试分栏。隐藏周末或时间格式无法识别时仍保留摘要入口。手动写入用 changeExam，教务预览用 compareExams，确认时由 ExamSync.merge 应用选中的更新。详见 [考试安排](import.md#考试安排)。
 
 
 ## 手动编辑入口

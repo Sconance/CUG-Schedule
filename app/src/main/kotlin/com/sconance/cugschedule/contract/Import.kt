@@ -48,13 +48,20 @@ class ImportPreview internal constructor(
     fun courses(includeConflicts: Boolean = false) = selected(includeConflicts).asDrafts(table.term, table.campus)
 }
 
+internal fun CourseInfo.compatible(other: CourseInfo): Boolean =
+    (code.isBlank() || other.code.isBlank() || code.equals(other.code, true)) &&
+        (teachingClass.isBlank() || other.teachingClass.isBlank() || teachingClass.equals(other.teachingClass, true))
+
+internal fun List<ImportedLesson>.sections() =
+    groupBy { it.name to it.teacher }.values.flatMap { same ->
+        val code = same.map { it.info.code.lowercase() }.filter { it.isNotBlank() }.distinct().singleOrNull()
+        val section = same.map { it.info.teachingClass.lowercase() }.filter { it.isNotBlank() }.distinct().singleOrNull()
+        same.groupBy { (it.info.code.lowercase().ifBlank { code.orEmpty() }) to
+            it.info.teachingClass.lowercase().ifBlank { section.orEmpty() } }.values
+    }
+
 internal fun List<ImportedLesson>.asDrafts(term: Term, campus: Campus): List<CourseDraft> {
-    return groupBy { it.name to it.teacher }.values.flatMap { same ->
-        val code = same.map { it.info.code }.filter { it.isNotBlank() }.distinct().singleOrNull()
-        val section = same.map { it.info.teachingClass }.filter { it.isNotBlank() }.distinct().singleOrNull()
-        same.groupBy { (it.info.code.ifBlank { code.orEmpty() }) to
-            it.info.teachingClass.ifBlank { section.orEmpty() } }.values
-    }.flatMap { rows ->
+    return sections().flatMap { rows ->
         val first = rows.first()
         val info = rows.fold(CourseInfo()) { acc, row -> acc.fillFrom(row.info) }
         val groups = mutableListOf<MutableList<Meeting>>()

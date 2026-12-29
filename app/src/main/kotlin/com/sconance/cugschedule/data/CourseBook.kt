@@ -49,7 +49,10 @@ internal fun MutableList<Course>.edit(edit: CourseEdit, term: Term, campus: Camp
     }
     draft.validate(term, campus, allowOverlap)?.let { return it }
     val course = Course(id, draft.normalized(), getOrNull(index)?.changes.orEmpty(),
-        getOrNull(index)?.schoolName, locallyEdited = true)
+        getOrNull(index)?.schoolName, locallyEdited = true,
+        originalInfo = getOrNull(index)?.takeIf { it.schoolName != null }?.let { old ->
+            old.originalInfo ?: CourseInfo(code = old.details.info.code, teachingClass = old.details.info.teachingClass)
+        })
     if (course.records(term).any { it.change.originalWeek != null && it.original == null })
         return CourseResult.Failed(CourseIssue.ACTIVE_CHANGE)
     if (!allowOverlap && course.hasConflict(term, campus)) return CourseResult.Failed(CourseIssue.OVERLAP)

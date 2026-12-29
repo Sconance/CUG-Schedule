@@ -89,7 +89,7 @@ class DemoScheduleRepository(
             throw ImportError("选择无效或存在冲突，请重新预览")
         val retained = plan.baseline.filterNot { it.id in choice.removals }.map { old ->
             when (old.id) {
-                in updates -> old.copy(details = updates.getValue(old.id).after)
+                in updates -> updates.getValue(old.id).after.let { old.copy(details = it, schoolName = it.name) }
                 in choice.links -> old.copy(schoolName = old.details.name)
                 else -> old
             }

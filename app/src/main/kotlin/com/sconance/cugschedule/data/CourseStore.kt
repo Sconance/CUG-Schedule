@@ -80,13 +80,15 @@ class LocalCourseStore(private val directory: File, private val showSamples: Boo
                 row.optString("teacher").ifBlank { null }, CourseInfo(
                     row.optString("credits"), row.optString("code"), row.optString("teachingClass"),
                     row.optString("assessment"), row.optString("notes"))), exceptions,
-                row.optString("schoolName").ifBlank { null }, row.optBoolean("edited"))
+                row.optString("schoolName").ifBlank { null }, row.optBoolean("edited"),
+                if (row.has("sourceCode")) CourseInfo(code = row.optString("sourceCode"),
+                    teachingClass = row.optString("sourceClass")) else null)
         }
     }
 
     private fun encode(courses: List<Course>): String {
         val rows = JSONArray()
-        for ((id, details, changes, schoolName, edited) in courses) {
+        for ((id, details, changes, schoolName, edited, originalInfo) in courses) {
             val slots = JSONArray()
             for (m in details.meetings) {
                 slots.put(JSONObject().put("day", m.day.value).put("first", m.firstPeriod)
@@ -103,6 +105,7 @@ class LocalCourseStore(private val directory: File, private val showSamples: Boo
                 exceptions.put(item)
             }
             rows.put(JSONObject().put("schoolName", schoolName).put("edited", edited)
+                .put("sourceCode", originalInfo?.code).put("sourceClass", originalInfo?.teachingClass)
                 .put("changes", exceptions).put("id", id).put("name", details.name)
                 .put("credits", details.info.credits).put("code", details.info.code)
                 .put("teachingClass", details.info.teachingClass).put("assessment", details.info.assessment)

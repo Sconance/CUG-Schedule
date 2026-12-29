@@ -48,7 +48,8 @@ data class CourseDraft(
 )
 
 data class Course(val id: String, val details: CourseDraft, val changes: List<LessonChange> = emptyList(),
-                  val schoolName: String? = null, val locallyEdited: Boolean = false)
+                  val schoolName: String? = null, val locallyEdited: Boolean = false,
+                  val originalInfo: CourseInfo? = null)
 
 sealed interface CourseEdit {
     data class Confirmed internal constructor(val edit: CourseEdit) : CourseEdit
