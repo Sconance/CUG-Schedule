@@ -1,0 +1,91 @@
+# CUG-Schedule 前端开发与联调指南
+
+第一次开发只需打开 [ScheduleScreen.kt](../app/src/main/kotlin/com/sconance/cugschedule/ui/ScheduleScreen.kt)。把现有课程列表换成周课表时，保留函数签名和切周事件即可。模拟数据随应用提供，无需账号、服务器或校园网。
+
+## 1. 跑起来
+
+```powershell
+git clone https://github.com/Sconance/CUG-Schedule.git
+cd CUG-Schedule
+git switch -c feature/week-ui
+```
+
+已有本地仓库的同学先切回 main，执行 `git pull --ff-only` 后再创建分支。用 Android Studio 打开包含 settings.gradle.kts 的根目录。Gradle JDK 选 21，SDK Manager 安装 Android SDK Platform 37 和 Build Tools 36.0.0。首次同步需要联网下载依赖。运行 app，设备最低 Android 8.0。
+
+初次进入应看到“课表联调 · 模拟数据”和第 1 周两门课程。点“下一周”应出现周日的示例英语。应用当前没有正式视觉设计，排版、主题和交互由前端决定。
+
+## 2. 谁维护哪些文件
+
+| 文件 | 职责 |
+| --- | --- |
+| [ui/ScheduleScreen.kt](../app/src/main/kotlin/com/sconance/cugschedule/ui/ScheduleScreen.kt) | 前端维护布局、手势、主题、课程详情弹窗和无障碍描述 |
+| [presentation/ScheduleViewModel.kt](../app/src/main/kotlin/com/sconance/cugschedule/presentation/ScheduleViewModel.kt) | 业务侧维护状态、事件处理、请求取消及重试 |
+| [contract/ScheduleContract.kt](../app/src/main/kotlin/com/sconance/cugschedule/contract/ScheduleContract.kt) | 双方共用的数据结构及读取接口，改字段前先对齐 |
+| [data/DemoScheduleRepository.kt](../app/src/main/kotlin/com/sconance/cugschedule/data/DemoScheduleRepository.kt) | 业务侧提供样例，后续替换为本地数据库实现 |
+| [MainActivity.kt](../app/src/main/kotlin/com/sconance/cugschedule/MainActivity.kt) | 组装数据源、ViewModel 和页面，按生命周期收集状态 |
+
+这里的前后端通过应用内 Kotlin 接口协作。UI 不需要发 HTTP 请求，也不用直接引用 DemoScheduleRepository。业务侧后续换数据源时保留同一个页面入口。
+
+## 3. 页面怎样读写状态
+
+```kotlin
+@Composable
+fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit)
+```
+
+页面只读 state。弹窗是否展开、当前选中的 occurrenceId 等临时交互可用 rememberSaveable 保存。周次以 state.week 为准，避免组件内部另存一份。只在点击、滑动结束等事件中调用 onAction，避免在重组时重复触发。
+
+| 用户操作 | 回调 | 结果 |
+| --- | --- | --- |
+| 选择学期 | `onAction(ScheduleAction.SelectTerm(term.id))` | 切到该学期第 1 周 |
+| 点击下一周 | `onAction(ScheduleAction.SelectWeek(state.week + 1))` | 请求目标周，越界忽略 |
+| 跳到第 8 周 | `onAction(ScheduleAction.SelectWeek(8))` | 参数是目标周号 |
+| 加载失败后重试 | `onAction(ScheduleAction.Retry)` | 重试当前选择，未取得学期时重新加载学期列表 |
+
+`state.terms` 是学期列表，`state.term` 是当前学期，可为空。首屏默认第一个学期的第 1 周。样例只有一个学期，暂未提供学期选择控件。快速切周时 ViewModel 取消旧请求，只有最后一次选择可以更新结果。
+
+| state.content | 显示方式 |
+| --- | --- |
+| WeekContent.Loading | 加载指示，学期可能尚未返回 |
+| WeekContent.NoTerms | 尚未添加学期 |
+| WeekContent.Error | 失败提示和重试按钮 |
+| WeekContent.Ready | 从 content.schedule 取数据。lessons 为空时显示本周无课，保留切周控件 |
+
+模拟数据通常立即返回。调试加载、失败或无学期样式时，可临时在 MainActivity 的 MaterialTheme 块中用下面的调用替换原页面调用，分别换成 Loading、Error 或 NoTerms。此方式只检查布局，提交前恢复真实回调。
+
+```kotlin
+ScheduleScreen(
+    state.copy(content = com.sconance.cugschedule.presentation.WeekContent.Error),
+    onAction = {}
+)
+```
+
+## 4. 把课程放到网格中
+
+业务层用 `listTerms()` 获取学期，再通过 `loadWeek(termId, week)` 返回目标周的 WeekSchedule。返回值已经按周展开，前端无需再次过滤单双周。
+
+- 日期列从 week.monday 开始，周一到周日共七列。用 `lesson.date.dayOfWeek.value - 1` 得到 0 到 6 的列索引。
+- 节次从 1 开始，首尾都计入。以 Period.number 匹配 firstPeriod 和 lastPeriod，再从首节 start 与末节 end 取时间。不要写死每天节数、课长或校区作息。
+- 同一天的两个闭区间相交就有冲突。第 1–2 节与第 2–3 节共享第 2 节，两个课程都要能点开。可并排显示，或点冲突标记展开列表。
+- occurrenceId 标识一次上课，可用作 Compose 列表 key。courseId 标识同一课程，适合分配稳定颜色。room 和 teacher 可为空，缺失时隐藏对应行。
+- 日期、课程名、节次和教室均为虚构样例。真实校历、校区和作息需另行核实。
+
+## 5. 提交前自测
+
+| 场景 | 预期 |
+| --- | --- |
+| 第 1 周 | 周一两门课有重叠，教师或教室缺失时不显示 null |
+| 第 2 周 | 周日第 3–4 节一门课，教师和教室都为空 |
+| 第 3 周 | 周一仅一门数学课 |
+| 第 17–20 周 | 空周仍可切换，最后一周禁用下一周 |
+| 连续快速切周，再旋转屏幕 | 保留最后选中的周次，标题和课程对应 |
+
+```powershell
+.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+```
+
+[单元测试](../app/src/test/kotlin/com/sconance/cugschedule/ScheduleTest.kt)覆盖数据及状态逻辑。布局、深色模式和手势仍需在设备上检查。前端提交 feature/week-ui 分支并向 main 发起 PR，附关键页面截图。不要提交 local.properties、签名文件、真实课表或教务凭据。
+
+## 6. 尚未开放的接口
+
+当前只支持学期和周课表读取。详情页可以直接显示 Lesson。新增、编辑、删除、调课、导入和同步都还没有写入接口。需要这些操作时，先约定输入字段、作用范围、成功结果和失败提示，再同时修改接口、模拟实现与测试。
