@@ -1,6 +1,6 @@
 package com.sconance.cugschedule
 
-import com.sconance.cugschedule.contract.ScheduleRepository
+import com.sconance.cugschedule.contract.*
 import com.sconance.cugschedule.contract.Term
 import com.sconance.cugschedule.contract.WeekSchedule
 import com.sconance.cugschedule.data.DemoScheduleRepository
@@ -75,5 +75,50 @@ class ScheduleTest {
         model.dispatch(ScheduleAction.SelectWeek(2))
         advanceUntilIdle()
         assertEquals(2, (model.state.value.content as WeekContent.Ready).schedule.week)
+    }
+
+    @Test fun manualEditorRefreshesGridAndCanRestoreCancelledClass() = runTest {
+        val model = ScheduleViewModel(demo) { demo.term.firstMonday }
+        advanceUntilIdle()
+        fun grid() = (model.state.value.content as WeekContent.Ready).schedule
+        fun apply(edit: CourseEdit) {
+            model.dispatch(ScheduleAction.EditCourse(edit))
+            advanceUntilIdle()
+            assertTrue(model.state.value.courseResult is CourseResult.Saved)
+            model.dispatch(ScheduleAction.ClearCourseResult)
+        }
+        val draft = CourseDraft("测试课", listOf(
+            Meeting(DayOfWeek.TUESDAY, 1, 2, (1..6).teachingWeeks(WeekPattern.ODD), "A"),
+            Meeting(DayOfWeek.THURSDAY, 5, 6, setOf(1, 4), "B")
+        ), "老师")
+        apply(CourseEdit.Add(draft))
+        val id = grid().courses.single { it.details.name == draft.name }.id
+        apply(CourseEdit.Update(id, draft.copy(name = "改名")))
+        val first = grid().lessons.first { it.courseId == id }
+        assertEquals("改名", first.name)
+        apply(CourseEdit.Cancel(id, first.occurrenceId))
+        assertEquals(1, grid().lessons.count { it.courseId == id })
+        apply(CourseEdit.Undo(id, grid().weekChanges.single().change.occurrenceId))
+        assertEquals(2, grid().lessons.count { it.courseId == id })
+        apply(CourseEdit.Move(id, first.occurrenceId, first.slot().copy(date = first.date.plusWeeks(1))))
+        model.dispatch(ScheduleAction.SelectWeek(2))
+        advanceUntilIdle()
+        assertEquals(first.date.plusWeeks(1), grid().lessons.single { it.courseId == id }.date)
+        apply(CourseEdit.Delete(id))
+        assertFalse(grid().courses.any { it.id == id })
+    }
+
+    @Test fun canRecreateTableAfterRemovingLastOne() = runTest {
+        val start = demo.term.firstMonday
+        val model = ScheduleViewModel(demo) { start }
+        advanceUntilIdle()
+        model.dispatch(ScheduleAction.EditTable(TableEdit.Delete("demo")))
+        advanceUntilIdle()
+        assertEquals(WeekContent.NoTerms, model.state.value.content)
+        model.dispatch(ScheduleAction.ClearTableResult)
+        model.dispatch(ScheduleAction.EditTable(TableEdit.Create("新学期", start, 18)))
+        advanceUntilIdle()
+        assertTrue(model.state.value.content is WeekContent.Ready)
+        assertEquals("新学期", model.state.value.catalog.tables.single().name)
     }
 }

@@ -30,6 +30,11 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit) {
     val book = remember { ExamBook(context) }
     var revision by remember { mutableIntStateOf(0) }
     val lists = remember(state.catalog, revision) { runCatching { book.read(state.catalog.tables) } }
+    var manage by rememberSaveable { mutableStateOf(false) }
+    if (manage) {
+        TableManager(state, send) { manage = false }
+        return
+    }
     var configure by rememberSaveable { mutableStateOf(false) }
     fun openSettings() { send(ScheduleAction.ClearTableResult); configure = true }
     if (configure && active != null) {
@@ -101,6 +106,11 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit) {
             lists.getOrNull().orEmpty().forWeek(week.term.timetableId, week.monday)
         }, manageExams = { exams = true }) { dismiss ->
             Column {
+                DropdownMenuItem({ Text("课表管理") }, {
+                    dismiss()
+                    send(ScheduleAction.ClearTableResult)
+                    manage = true
+                })
                 DropdownMenuItem({ Text("课表设置与切换") }, { dismiss(); openSettings() }, enabled = active != null)
                 DropdownMenuItem({ Text("考试安排") }, { dismiss(); exams = true }, enabled = active != null)
                 DropdownMenuItem({ Text("教务导入") }, { dismiss(); browser = true })

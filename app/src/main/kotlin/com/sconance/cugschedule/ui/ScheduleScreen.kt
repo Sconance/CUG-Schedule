@@ -45,6 +45,20 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
     if (settings) DisplaySettings(options, (state.content as? WeekContent.Ready)?.schedule?.courses.orEmpty(),
         { settings = false }) { it.save(prefs); options = it; settings = false }
     var menu by remember { mutableStateOf(false) }
+    var editor by remember(state.activeTableId) { mutableStateOf<Editor?>(null) }
+    fun open(page: Editor?) {
+        onAction(ScheduleAction.ClearCourseResult)
+        editor = page
+    }
+    val ready = (state.content as? WeekContent.Ready)?.schedule
+    LaunchedEffect(state.courseResult) {
+        if (state.courseResult is CourseResult.Saved) open(null)
+    }
+    editor?.let { page ->
+        if (ready != null) key(page) {
+            CourseEditor(page, ready, state.courseResult, ::open) { onAction(ScheduleAction.EditCourse(it)) }
+        }
+    }
     val count = state.term?.weekCount ?: 0
     fun move(delta: Int) {
         val next = state.week + delta
@@ -70,7 +84,9 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
                 TextButton({ move(1) }, Modifier.width(52.dp), contentPadding = PaddingValues(0.dp), enabled = state.week < count) { Text("下周") }
                 Box {
                     TextButton({ menu = true }) { Text("更多") }
-                    DropdownMenu(menu, { menu = false }) {
+                    DropdownMenu(menu, { menu = false }, modifier = Modifier.heightIn(max = 480.dp)) {
+                        DropdownMenuItem({ Text("添加课程") }, { menu = false; open(Editor.Form(null)) }, enabled = ready != null)
+                        DropdownMenuItem({ Text("课程管理与调课记录") }, { menu = false; open(Editor.All) }, enabled = ready != null)
                         DropdownMenuItem({ Text("显示设置") }, { menu = false; settings = true },
                             enabled = state.activeTableId != null)
                         imports { menu = false }
@@ -79,7 +95,7 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
             }
             when (val content = state.content) {
                 WeekContent.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                WeekContent.NoTerms -> Text("尚未添加学期")
+                WeekContent.NoTerms -> Text("请从「更多 → 课表管理」新建课表，或直接导入课表。")
                 WeekContent.Error -> Button({ onAction(ScheduleAction.Retry) }) { Text("加载失败，重试") }
                 is WeekContent.Ready -> Box(Modifier.fillMaxSize().pointerInput(state.week, count) {
                     var dx = 0f
@@ -87,7 +103,7 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
                         if (kotlin.math.abs(dx) > 56.dp.toPx()) move(if (dx < 0) 1 else -1)
                     }) { _, amount -> dx += amount }
                 }) {
-                    key(content.schedule) { WeekGrid(content.schedule, state.today, options, exams(content.schedule), manageExams) }
+                    key(content.schedule) { WeekGrid(content.schedule, state.today, options, exams(content.schedule), manageExams, ::open) }
                 }
             }
         }
@@ -95,7 +111,7 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
 }
 
 @Composable
-private fun WeekGrid(week: WeekSchedule, today: LocalDate, options: DisplayOptions, exams: List<Exam>, manage: () -> Unit) {
+private fun WeekGrid(week: WeekSchedule, today: LocalDate, options: DisplayOptions, exams: List<Exam>, manage: () -> Unit, open: (Editor) -> Unit) {
     val dates = options.dates(week)
     val grid = remember(exams, dates) { ExamGrid(week, exams, dates) }
     var selectedExams by remember { mutableStateOf<List<Exam>>(emptyList()) }
@@ -145,6 +161,12 @@ private fun WeekGrid(week: WeekSchedule, today: LocalDate, options: DisplayOptio
                     val blocks = grid.blocks.filter { it.item.date == date }
                     Box(Modifier.weight(1f).height(slot * grid.height)
                         .background(if (date == axis) Color.White.copy(alpha = .22f) else Color.Transparent)) {
+                        week.periods.indices.forEach { index ->
+                            Box(Modifier.offset(y = slot * grid.top(index)).fillMaxWidth().height(slot)
+                                .clickable(onClickLabel = "添加周${days[date.dayOfWeek.value-1]}第${index+1}节课程") {
+                                    open(Editor.Form(null, Meeting(date.dayOfWeek, index+1, index+1, setOf(week.week))))
+                                })
+                        }
                         val groups = remember(date, visible) { lessonGroups(visible.filter { it.date == date }) }
                         groups.forEach { group ->
                             val first = group.first()
@@ -156,7 +178,15 @@ private fun WeekGrid(week: WeekSchedule, today: LocalDate, options: DisplayOptio
                             val ink = if (color.luminance() > .18f) Color.Black else Color.White
                             Column(Modifier.offset(y = slot * top).fillMaxWidth(if (overlap) .4f else 1f)
                                 .height(slot * (bottom - top)).padding(1.dp).background(color, RoundedCornerShape(7.dp))
-                                .clickable { selected = group }.padding(horizontal = 3.dp, vertical = 4.dp)) {
+                                .combinedClickable(
+                                    onClick = { selected = group },
+                                    onLongClickLabel = "编辑课程",
+                                    onLongClick = {
+                                        val course = week.courses.find { it.id == first.courseId }
+                                        if (group.size == 1 && course != null) open(Editor.Form(course))
+                                        else selected = group
+                                    }
+                                ).padding(horizontal = 3.dp, vertical = 4.dp)) {
                                 val title = (if (ghost) "非本周\n" else "") +
                                     (if (group.size > 1) "${group.size}门重叠\n" else "") + options.label(first)
                                 Text(title, Modifier.weight(1f, fill = false), color = ink,
@@ -187,7 +217,7 @@ private fun WeekGrid(week: WeekSchedule, today: LocalDate, options: DisplayOptio
                     }
                 }
             }
-            if (visible.isEmpty() && exams.isEmpty()) Text(if (week.lessons.isEmpty()) "本周无课" else "周末课程已隐藏", Modifier.align(Alignment.Center))
+            if (visible.isEmpty() && exams.isEmpty()) Text(if (week.lessons.isEmpty()) "本周无课 · 点空白格添加" else "周末课程已隐藏", Modifier.align(Alignment.Center))
         }
     }
     fun dismiss() { selected = emptyList(); selectedExams = emptyList() }
@@ -211,6 +241,21 @@ private fun WeekGrid(week: WeekSchedule, today: LocalDate, options: DisplayOptio
                     if (lesson !in inactive) week.timeOf(lesson)?.let { Text("${it.start} – ${it.end}") }
                     lesson.room?.let { Text("教室  $it") }
                     lesson.teacher?.let { Text("教师  $it") }
+                    week.courses.find { it.id == lesson.courseId }?.let { course ->
+                        fun edit(page: Editor) { dismiss(); open(page) }
+                        Row {
+                            TextButton({ edit(Editor.Form(course)) }) { Text("编辑整门课") }
+                            TextButton({ edit(Editor.Once(course, lesson.slot(), null)) }) { Text("补课") }
+                        }
+                        if (lesson !in inactive) Row {
+                            TextButton({ edit(Editor.Once(course, lesson.slot(), lesson.occurrenceId)) }) { Text("单次调课") }
+                            TextButton({ edit(Editor.Confirm("仅取消 ${lesson.date} 第${lesson.firstPeriod}–${lesson.lastPeriod}节的「${lesson.name}」？",
+                                CourseEdit.Cancel(course.id, lesson.occurrenceId))) }) { Text("停课一次") }
+                        }
+                        TextButton({ edit(Editor.Confirm("删除「${lesson.name}」的全部课次及调课记录？", CourseEdit.Delete(course.id))) }) {
+                            Text("删除整门课", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
                     Spacer(Modifier.height(12.dp))
                 }
             }
