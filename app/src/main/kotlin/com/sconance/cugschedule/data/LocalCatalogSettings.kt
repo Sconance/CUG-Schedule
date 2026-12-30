@@ -85,6 +85,7 @@ class LocalCatalogSettings(context: Context, debug: Boolean) : CatalogSettings {
                 return id == "demo" || runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)
             }
             ExamBook(app).unlinkDeleted(::deleted)
+            if (deletedId == null) Wallpapers(app).prune(liveIds)
             if (deletedId != null) {
                 if (deleted(deletedId)) app.deleteSharedPreferences("display-$deletedId")
             } else {

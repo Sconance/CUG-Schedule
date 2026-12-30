@@ -126,7 +126,7 @@ internal fun AboutPage(close: () -> Unit) {
         HubRow("版本 " + BuildConfig.VERSION_NAME, "点击检查更新",
             state::checkNow, !state.manual, Mark.Update)
         FormSection("本版更新")
-        Text("Beta 2 新增统一的调课记录和导入冲突检查。支持跨学期浏览、复制课表配色，在课程管理中直接调色。")
+        Text("Beta 3 新增四种桌面小部件、当前时间线和上课高亮，支持壁纸取色和更多课程配色，优化滑动切周。")
         FormSection("数据与隐私")
         Text("课程和考试保存在本机。教务登录由学校网页处理。检查更新时会访问 GitHub。",
             style = MaterialTheme.typography.bodyMedium)

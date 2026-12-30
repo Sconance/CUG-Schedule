@@ -14,6 +14,8 @@ import androidx.compose.ui.draw.clipToBounds
 import com.sconance.cugschedule.contract.Term
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -30,7 +32,19 @@ import java.time.DayOfWeek
 @Composable
 internal fun MainPage(exams: Boolean, switch: () -> Unit, content: @Composable () -> Unit) {
     val glass = LocalGlass.current
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).mountains().navigationBarsPadding(),
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        // Keep the stationary ridges separate from moving weeks and the navigation bar.
+        if (glass) Spacer(Modifier.matchParentSize().graphicsLayer {
+            compositingStrategy = CompositingStrategy.Offscreen
+        }.mountains())
+        MainPageContent(exams, switch, content)
+    }
+}
+
+@Composable
+private fun MainPageContent(exams: Boolean, switch: () -> Unit, content: @Composable () -> Unit) {
+    val glass = LocalGlass.current
+    Column(Modifier.fillMaxSize().navigationBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally) {
         PageMotion(Modifier.weight(1f).fillMaxWidth()) { content() }
         Surface(Modifier.fillMaxWidth(if (glass) .76f else 1f).padding(start = 10.dp, end = 10.dp, bottom = 5.dp),
@@ -312,7 +326,7 @@ private fun ExamWeekGrid(monday: LocalDate, today: LocalDate, timed: List<TimedE
                     repeat(7) { d ->
                         val date = monday.plusDays(d.toLong())
                         val day = timed.filter { it.date == date }
-                        val accent = Color(0xFFB94A39)
+                        val accent = if (scheme.surface.luminance() < .4f) Color(0xFFFF9889) else Color(0xFFB94A39)
                         val fill = androidx.compose.ui.graphics.lerp(accent, scheme.surface, .54f)
                         val ink = if (fill.luminance() > .18f) Color.Black else Color.White
                         Box(Modifier.weight(1f).height(height).border(.5.dp, scheme.outlineVariant)

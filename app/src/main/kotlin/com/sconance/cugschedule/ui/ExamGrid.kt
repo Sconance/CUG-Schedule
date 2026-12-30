@@ -28,6 +28,15 @@ internal class ExamGrid(private val week: WeekSchedule, rows: List<Exam>, dates:
     fun top(index: Int) = (index + gaps.count { it <= index }).toFloat()
     val height = week.periods.size + gaps.size
 
+    fun clockPosition(date: LocalDate, time: LocalTime): Float? {
+        val rows = week.gridPeriods(date)
+        val i = rows.count { it.end < time }
+        if (rows.none { time in it.start..it.end } && !gap(i)) {
+            return if (i in 1 until rows.size) top(i) else null
+        }
+        return position(rows, time)
+    }
+
     private fun position(periods: List<Period>, time: LocalTime): Float {
         val minutes = time.toSecondOfDay() / 60
         periods.forEachIndexed { i, p ->

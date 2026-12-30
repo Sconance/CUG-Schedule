@@ -9,7 +9,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.FrameRateCategory
+import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.drop
@@ -35,10 +38,14 @@ internal fun WeekPager(
             if (settled != latestIndex) latestChange(settled)
         }
     }
-    HorizontalPager(state = pager, modifier = modifier, beyondViewportPageCount = 0,
+    HorizontalPager(state = pager, modifier = modifier.preferredFrameRate(FrameRateCategory.High),
+        beyondViewportPageCount = 0,
         flingBehavior = PagerDefaults.flingBehavior(pager, snapAnimationSpec = tween(220)),
         key = { it }) { i ->
-        Box(Modifier.fillMaxSize()) { page(i) }
+        // Reuse the page's rendered grid while Pager changes its position.
+        Box(Modifier.fillMaxSize().graphicsLayer {
+            compositingStrategy = CompositingStrategy.Offscreen
+        }) { page(i) }
     }
 }
 
@@ -46,10 +53,10 @@ internal fun WeekPager(
 @Composable
 internal fun PageMotion(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     var visible by remember { mutableStateOf(false) }
-    val progress by animateFloatAsState(if (visible) 1f else 0f, tween(210, easing = androidx.compose.animation.core.LinearOutSlowInEasing), label = "page-enter")
+    val progress by animateFloatAsState(if (visible) 1f else 0f, tween(190, easing = androidx.compose.animation.core.LinearOutSlowInEasing), label = "page-enter")
     val distance = with(LocalDensity.current) { 8.dp.toPx() }
     LaunchedEffect(Unit) { visible = true }
-    Box(modifier.graphicsLayer {
+    Box(modifier.preferredFrameRate(FrameRateCategory.High).graphicsLayer {
         alpha = .84f + .16f * progress
         translationY = distance * (1f - progress)
     }) { content() }

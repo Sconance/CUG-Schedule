@@ -62,6 +62,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         unregisterReceiver(dateChanges)
+        sendBroadcast(widgetRefresh(this))
         super.onStop()
     }
 

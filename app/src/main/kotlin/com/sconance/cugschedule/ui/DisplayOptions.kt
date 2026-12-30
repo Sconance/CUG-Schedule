@@ -20,7 +20,16 @@ internal data class DisplayOptions(
     val cardRadius: Int = 10,
     val softCards: Boolean = true,
     val showAxisTime: Boolean = true,
-    val fitScreen: Boolean = true
+    val fitScreen: Boolean = true,
+    val timeline: Boolean = false,
+    val highlight: Boolean = false,
+    val fade: Boolean = false,
+    val wallTheme: Boolean = false,
+    val blur: Int = 0,
+    val brightness: Int = 100,
+    val mask: Int = 0,
+    val opacity: Int = 100,
+    val scheme: Int = 0
 ) {
     fun save(prefs: SharedPreferences) {
         prefs.edit {
@@ -31,6 +40,15 @@ internal data class DisplayOptions(
                 .putInt("photoOpacity", photoOpacity).putInt("cardRadius", cardRadius)
                 .putBoolean("softCards", softCards).putBoolean("showAxisTime", showAxisTime)
                 .putBoolean("fitScreen", fitScreen)
+                .putBoolean("timeline", timeline)
+                .putBoolean("highlight", highlight)
+                .putBoolean("fade", fade)
+                .putBoolean("wallTheme", wallTheme)
+                .putInt("blur", blur)
+                .putInt("brightness", brightness)
+                .putInt("mask", mask)
+                .putInt("opacity", opacity)
+                .putInt("scheme", scheme)
             background?.let { putInt("background", it) }
             colors.forEach { (id, color) -> putInt("course:$id", color) }
         }
@@ -45,7 +63,16 @@ internal fun SharedPreferences.options() = DisplayOptions(
     all.filterKeys { it.startsWith("course:") }.map { it.key.removePrefix("course:") to it.value as Int }.toMap(),
     getBoolean("showExams", true), getInt("photoOpacity", 38).coerceIn(10, 80),
     getInt("cardRadius", 10).coerceIn(2, 18), getBoolean("softCards", true),
-    getBoolean("showAxisTime", true), getBoolean("fitScreen", true)
+    getBoolean("showAxisTime", true), getBoolean("fitScreen", true),
+    getBoolean("timeline", false),
+    getBoolean("highlight", false),
+    getBoolean("fade", false),
+    getBoolean("wallTheme", false),
+    getInt("blur", 0).coerceIn(0, 24),
+    getInt("brightness", 100).coerceIn(40, 150),
+    getInt("mask", 0).coerceIn(0, 80),
+    getInt("opacity", 100).coerceIn(40, 100),
+    getInt("scheme", 0).coerceIn(0, 3)
 )
 
 internal fun DisplayOptions.label(lesson: Lesson, name: String = lesson.name) = listOfNotNull(

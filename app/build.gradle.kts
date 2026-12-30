@@ -12,8 +12,8 @@ android {
         minSdk = 26
         targetSdk = 37
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 14
-        versionName = "0.4.0-beta.2"
+        versionCode = 15
+        versionName = "0.4.0-beta.3"
     }
 
     buildTypes {

@@ -30,6 +30,7 @@ internal fun FormPageDialog(
 ) {
     if (sheet) {
         ModalBottomSheet(onDismissRequest = onDismissRequest,
+            shape = MaterialTheme.shapes.extraLarge,
             sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)),
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = .97f)) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp),
@@ -45,7 +46,7 @@ internal fun FormPageDialog(
         return
     }
     if (!fullPage) {
-        AlertDialog(onDismissRequest = onDismissRequest, title = title, text = text,
+        AlertDialog(shape = MaterialTheme.shapes.extraLarge, onDismissRequest = onDismissRequest, title = title, text = text,
             confirmButton = confirmButton, dismissButton = dismissButton)
         return
     }

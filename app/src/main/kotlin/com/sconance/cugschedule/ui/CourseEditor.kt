@@ -104,14 +104,16 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
             val courses = week.courses.sortedBy { it.details.name }.filter { course ->
                 val draft = course.details
                 query.isBlank() || listOf(draft.name, draft.teacher.orEmpty(), draft.info.code)
-                    .any { it.contains(query.trim(), ignoreCase = true) }
+                    .any { it.contains(query.trim(), ignoreCase = true) } ||
+                    draft.meetings.any { it.room.orEmpty().contains(query.trim(), true) } ||
+                    course.changes.any { it.target?.room.orEmpty().contains(query.trim(), true) }
             }
             FormPageDialog(onDismissRequest = close, title = { Text("课程管理 · ${week.courses.size} 门") },
                 confirmButton = { Button({ open(Editor.Form(null, seed)) }) { Text("＋ 添加课程") } },
                 dismissButton = { TextButton(close) { Text("关闭") } }, text = {
                     Column(Modifier.fillMaxSize()) {
                         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
-                            label = { Text("搜索课程 / 教师") }, singleLine = true)
+                            label = { Text("搜索课程、教师、教室或代码") }, singleLine = true)
                         Text("点击色块修改颜色，同名课程共用配色", Modifier.padding(vertical = 8.dp),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -126,7 +128,12 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                                             Text(listOfNotNull(draft.teacher, "${draft.meetings.size} 个时段",
                                                 if (course.changes.isNotEmpty()) "${course.changes.size} 条变动" else null).joinToString(" · "),
                                                 style = MaterialTheme.typography.bodySmall)
-                                            Text("课程详情 ›", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                                            if (query.isNotBlank()) {
+                                                  val rooms = (draft.meetings.mapNotNull { it.room } +
+                                                      course.changes.mapNotNull { it.target?.room }).distinct()
+                                                  if (rooms.isNotEmpty()) Text(rooms.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                                              }
+                                              Text("课程详情 ›", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
                                         }
                                         TextButton({ picking = course }, contentPadding = PaddingValues(horizontal = 8.dp)) {
                                             Box(Modifier.size(22.dp).background(display.color(course.id, draft.name), CircleShape)
@@ -170,7 +177,7 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                             draft.meetings.forEach { m ->
                                 Text("周${days[m.day.value-1]} 第${m.firstPeriod}–${m.lastPeriod}节 · ${(m.campus ?: week.campus).label()}")
                                 m.room?.let { Text("教室 · $it") }
-                                Text("${m.weeks.sorted().joinToString(",")} 周", style = MaterialTheme.typography.bodySmall)
+                                Text("${m.weeks.compactWeeks()} 周", style = MaterialTheme.typography.bodySmall)
                             }
                             HorizontalDivider()
                             FormSection("单次课程调整")

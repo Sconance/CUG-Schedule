@@ -11,6 +11,25 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class DisplayStorageTest {
+    @Test fun wallpaperAndMigratedCopySurviveRemovalOfOriginal() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val source = File(context.cacheDir, "schedule-share/wall-" + java.util.UUID.randomUUID() + ".png")
+        source.parentFile!!.mkdirs()
+        val image = android.graphics.Bitmap.createBitmap(32, 16, android.graphics.Bitmap.Config.ARGB_8888)
+        image.eraseColor(android.graphics.Color.CYAN)
+        source.outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", source)
+        val store = com.sconance.cugschedule.data.Wallpapers(context)
+        val key = store.importImage(uri)
+        assertEquals(32, store.read(uri.toString()).width)
+        check(source.delete())
+        for (saved in listOf(key, uri.toString())) {
+            val copy = com.sconance.cugschedule.data.Wallpapers(context).read(saved)
+            assertEquals(android.graphics.Color.CYAN, copy.getPixel(0, 0))
+            assertEquals(16, copy.height)
+        }
+    }
+
     @Test fun clearCacheRemovesWebSessionAndTemporaryExportsOnly() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = context.getSharedPreferences("test-cache-display", 0)
