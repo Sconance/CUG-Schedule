@@ -3,10 +3,15 @@
 package com.sconance.cugschedule.ui
 
 import com.sconance.cugschedule.data.Wallpapers
+import com.sconance.cugschedule.contract.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.style.TextOverflow
+import java.time.LocalDate
 import kotlinx.coroutines.launch
 import android.widget.Toast
-import androidx.core.graphics.get
-import androidx.core.graphics.scale
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
@@ -29,35 +34,19 @@ import kotlin.math.roundToInt
 @Composable
 internal fun Wallpaper(uri: String, options: DisplayOptions, accent: (Float) -> Unit) {
     val context = LocalContext.current
-    val image by produceState<Pair<ImageBitmap, Float>?>(null, uri, options.blur) {
-        value = null
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val source = Wallpapers(context).read(uri)
-                val thumb = source.scale(32, 32)
-                val weights = FloatArray(36)
-                val hsv = FloatArray(3)
-                repeat(1024) { i ->
-                    android.graphics.Color.colorToHSV(thumb[i % 32, i / 32], hsv)
-                    weights[(hsv[0] / 10).toInt() % 36] += hsv[1] * hsv[2]
-                }
-                val hue = weights.indices.maxBy { weights[it] } * 10f + 5f
-                val factor = 1 + options.blur
-                // Filter progressively so small text and lines don't alias into the backdrop.
-                var result = source
-                if (factor > 1) {
-                    val width = (source.width / factor).coerceAtLeast(1)
-                    val height = (source.height / factor).coerceAtLeast(1)
-                    while (result.width > width || result.height > height) {
-                        result = result.scale(maxOf(width, result.width / 2), maxOf(height, result.height / 2))
-                    }
-                }
-                result.asImageBitmap() to hue
-            }.getOrNull()
+    var frame by remember(uri) { mutableStateOf(WallpaperCache.peek(uri, options.blur)) }
+    LaunchedEffect(uri, options.blur) {
+        if (WallpaperCache.peek(uri, options.blur) == null && frame != null) kotlinx.coroutines.delay(140)
+        try {
+            frame = WallpaperCache.prepare(context.applicationContext, uri, options.blur)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            Toast.makeText(context, "图片读取失败，请重新选择背景", Toast.LENGTH_SHORT).show()
         }
-        if (value == null) Toast.makeText(context, "图片读取失败，请重新选择背景", Toast.LENGTH_SHORT).show()
     }
-    image?.let { (bitmap, hue) ->
+    frame?.let { (image, hue) ->
+        val bitmap = remember(image) { image.asImageBitmap() }
         LaunchedEffect(hue) { accent(hue) }
         val filter = remember(options.brightness) {
             val b = options.brightness / 100f
@@ -71,17 +60,21 @@ internal fun Wallpaper(uri: String, options: DisplayOptions, accent: (Float) -> 
 }
 
 @Composable
-internal fun DisplaySettings(initial: DisplayOptions,
+internal fun DisplaySettings(initial: DisplayOptions, week: WeekSchedule?,
                              close: () -> Unit, save: (DisplayOptions) -> Unit) {
-    var draft by remember { mutableStateOf(initial) }
+    var draft by rememberSaveable { mutableStateOf(initial) }
     var picker by remember { mutableStateOf(false) }
     val context = LocalContext.current
     var discard by remember { mutableStateOf(false) }
     val cancel = { if (draft != initial) discard = true else close() }
+    var restore by remember { mutableStateOf(false) }
+    if (restore) AlertDialog(onDismissRequest = { restore = false }, title = { Text("恢复默认显示设置？") },
+        text = { Text("保留单门课程配色") }, confirmButton = { TextButton({ draft = DisplayOptions(colors = draft.colors); restore = false }) { Text("恢复") } },
+        dismissButton = { TextButton({ restore = false }) { Text("取消") } })
     var advanced by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(false) }
-    val photo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
             loading = true
             val key = withContext(Dispatchers.IO) {
@@ -94,11 +87,23 @@ internal fun DisplaySettings(initial: DisplayOptions,
     }
     FormPageDialog(onDismissRequest = cancel, title = { Text("课表显示设置") },
         confirmButton = { Button({
-            save(draft)
+            if (loading) return@Button
+            val selected = draft
+            loading = true
+            scope.launch {
+                try {
+                    selected.photo?.let { WallpaperCache.prepare(context, it, selected.blur) }
+                    save(selected)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    Toast.makeText(context, "图片读取失败，请重新选择背景", Toast.LENGTH_SHORT).show()
+                } finally { loading = false }
+            }
         }, enabled = !loading) { Text("保存") } },
         dismissButton = {
             FlowRow(horizontalArrangement = Arrangement.End) {
-                TextButton({ draft = DisplayOptions(colors = draft.colors) }, enabled = !loading) { Text("恢复默认") }
+                TextButton({ restore = true }, enabled = !loading) { Text("恢复默认") }
                 TextButton(cancel) { Text("取消") }
             }
         }, text = {
@@ -110,21 +115,12 @@ internal fun DisplaySettings(initial: DisplayOptions,
                             { draft = draft.copy(font = font, height = height) }, { Text(label) })
                     }
                 }
-                val preview = listOf(palette[1], Color(0xFF139AA5), Color(0xFFD57532), Color(0xFF8756C9))[draft.scheme]
-                val sample = if (draft.softCards) lerp(preview, MaterialTheme.colorScheme.surface, .63f) else preview
-                Surface(Modifier.fillMaxWidth().padding(vertical = 6.dp), color = sample.copy(alpha = draft.opacity / 100f),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(draft.cardRadius.dp)) {
-                    Column(Modifier.padding(12.dp)) {
-                        val ink = if (sample.luminance() > .18f) Color.Black else Color.White
-                        Text("示例课程 · 预览", color = ink, fontSize = draft.font.sp)
-                        if (draft.room) Text("教学楼 101", color = ink, fontSize = draft.font.sp)
-                        if (draft.time) Text("08:30", color = ink, fontSize = 11.sp)
-                    }
-                }
+                MiniWeek(draft, week)
                 HorizontalDivider()
                 FormSection("显示内容")
                 Toggle("尽量一屏显示全天", draft.fitScreen) { draft = draft.copy(fitScreen = it) }
                 Toggle("显示关联考试", draft.showExams) { draft = draft.copy(showExams = it) }
+                Toggle("显示课表网格线", draft.gridLines) { draft = draft.copy(gridLines = it) }
                 Toggle("显示周末", draft.weekends) { draft = draft.copy(weekends = it) }
                 Toggle("显示老师", draft.teacher) { draft = draft.copy(teacher = it) }
                 Toggle("显示教室", draft.room) { draft = draft.copy(room = it) }
@@ -145,7 +141,7 @@ internal fun DisplaySettings(initial: DisplayOptions,
                 FormSection("背景")
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton({ picker = true }, enabled = !loading) { Text("选色") }
-                    TextButton({ photo.launch(arrayOf("image/*")) }, enabled = !loading) { Text(if (loading) "处理中" else "相册") }
+                    TextButton({ photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !loading) { Text(if (loading) "处理中" else "相册") }
                     TextButton({ draft = draft.copy(photo = null, background = null) }, enabled = !loading) { Text("默认") }
                 }
                 if (draft.photo != null) {
@@ -209,4 +205,60 @@ internal fun ValueSlider(value: Float, range: ClosedFloatingPointRange<Float> = 
         state.value = it
         update(it)
     })
+}
+
+@Composable
+private fun MiniWeek(options: DisplayOptions, week: WeekSchedule?) {
+    val scheme = MaterialTheme.colorScheme
+    val monday = week?.monday ?: LocalDate.now().with(java.time.DayOfWeek.MONDAY)
+    val days = if (options.weekends) 7 else 5
+    val entries = remember(week, days) {
+        week?.lessons.orEmpty().filter { it.date.dayOfWeek.value <= days }.ifEmpty {
+            listOf("高等数学", "地质学", "大学英语", "体育").mapIndexed { i, name ->
+                val first = listOf(1, 3, 5, 1)[i]
+                Lesson("sample$i", "sample$i", name, monday.plusDays(i.toLong()), first, first + 1,
+                    "教${i+1}楼", "李老师")
+            }
+        }
+    }
+    val grid = remember(week, entries) {
+        val source = week ?: WeekSchedule(Term("preview", monday, 1), 1, monday, Campus.NANWANGSHAN, entries)
+        ExamGrid(source, emptyList(), source.days.keys.toList(), entries)
+    }
+    val colors = remember(week, options.scheme, options.colors) {
+        options.resolved(week?.courses.orEmpty() + entries.filter { it.courseId.startsWith("sample") }
+            .map { Course(it.courseId, CourseDraft(it.name, emptyList())) })
+    }
+    val height = (if (options.fitScreen) minOf(options.height * .28f, 245f / grid.height) else options.height * .28f).dp
+    val font = (options.font * .66f).sp
+    val glass = LocalGlass.current
+    Box(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+        .background(options.background?.let { lerp(Color(it), scheme.background, .5f) } ?: scheme.surfaceVariant)) {
+        options.photo?.let { uri -> Box(Modifier.matchParentSize()) { Wallpaper(uri, options) { } } }
+        Row(Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+            repeat(days) { n ->
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("一二三四五六日"[n].toString(), fontSize = 10.sp)
+                    Box(Modifier.fillMaxWidth().height(height * grid.height)) {
+                        if (options.gridLines) repeat(grid.height) { row ->
+                            if (grid.top(row) < grid.height) Box(Modifier.fillMaxWidth()
+                                .offset(y = height * grid.top(row)).height(height).border(.35.dp, scheme.outlineVariant))
+                        }
+                        entries.filter { it.date.dayOfWeek.value == n + 1 }.forEach { item ->
+                            val accent = colors.color(item.courseId, item.name)
+                            val fill = if (options.softCards) lerp(accent, scheme.surface, if (glass) .43f else .49f) else accent
+                            val time = if (options.time) week?.timeOf(item)?.start?.toString() ?: "08:30" else null
+                            val text = listOfNotNull(options.label(item), time).joinToString("\n")
+                            Text(text, Modifier.fillMaxWidth().offset(y = height * grid.start(item))
+                                .height(height * (grid.finish(item) - grid.start(item))).padding(.6.dp)
+                                .clip(RoundedCornerShape((options.cardRadius * .5f).dp))
+                                .background(fill.copy(alpha = options.opacity / 100f)).padding(2.dp),
+                                color = if (fill.luminance() > .18f) Color.Black else Color.White,
+                                fontSize = font, lineHeight = (options.font * .78f).sp, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

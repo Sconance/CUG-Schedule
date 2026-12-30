@@ -10,7 +10,7 @@ internal fun Course.lessons(term: Term, week: Int): List<Lesson> {
         val slot = change.target ?: return@mapNotNull null
         if (term.weekOn(slot.date) != week) return@mapNotNull null
         Lesson(change.occurrenceId, id, details.name, slot.date, slot.firstPeriod,
-            slot.lastPeriod, slot.room, details.teacher, slot.campus)
+            slot.lastPeriod, slot.room, details.teacher, slot.campus, slot.fixed)
     }
     return regular + incoming
 }
@@ -44,8 +44,7 @@ internal fun MutableList<Course>.adjust(
         }
         if (target != null) {
             if (term.weekOn(target.date) == null) return CourseResult.Failed(CourseIssue.OUTSIDE_TERM)
-            val limit = (target.campus ?: campus).scheduleOn(target.date).periods.size
-            if (target.firstPeriod !in 1..limit || target.lastPeriod !in target.firstPeriod..limit)
+            if (target.time(campus) == null)
                 return CourseResult.Failed(CourseIssue.PERIODS)
         }
         val key = edit.occurrenceId ?: "extra:${UUID.randomUUID()}"

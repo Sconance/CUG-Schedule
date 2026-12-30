@@ -15,7 +15,7 @@ internal fun buildPreview(
     val valid = parsed.lessons.mapNotNull {
         val s = it.slot
         if (it.name.isBlank() || term.weekOn(s.date) == null ||
-            s.firstPeriod !in 1..s.lastPeriod || s.lastPeriod > (s.campus ?: table.campus).scheduleOn(s.date).periods.size) {
+            s.time(table.campus) == null) {
             warnings.add("${it.name} ${s.date} 课程名、日期或节次无效")
             null
         } else ImportedLesson(it.name.trim(), it.teacher?.trim()?.ifBlank { null },
@@ -25,8 +25,10 @@ internal fun buildPreview(
     val sync = if (school) compareSchool(table, baseline, valid, warnings,
         parsed.complete && valid.size == parsed.lessons.size && valid.isNotEmpty()) else SchoolDiff()
     val seen = mutableMapOf<ImportedLesson, MutableList<CourseInfo>>()
+    fun ImportedLesson.identity() = copy(info = CourseInfo(), slot =
+        if (slot.fixed == null) slot else slot.copy(firstPeriod = 1, lastPeriod = 1))
     fun mark(row: ImportedLesson) {
-        seen.getOrPut(row.copy(info = CourseInfo())) { mutableListOf() }.add(row.info)
+        seen.getOrPut(row.identity()) { mutableListOf() }.add(row.info)
     }
     val occupied = mutableMapOf<java.time.LocalDate, MutableList<Pair<ImportedLesson, Boolean>>>()
     fun add(row: ImportedLesson, existing: Boolean) {
@@ -43,9 +45,9 @@ internal fun buildPreview(
     val duplicates = mutableListOf<ImportedLesson>()
     val conflicts = mutableListOf<ImportConflict>()
     val incoming = mutableListOf<ImportedLesson>()
-    for (row in valid.sortedWith(compareBy({ it.slot.date }, { it.slot.firstPeriod }))) {
+    for (row in valid.sortedWith(compareBy({ it.slot.date }, { it.slot.time(table.campus)?.start }))) {
         if (row in sync.handled) continue
-        if (seen[row.copy(info = CourseInfo())].orEmpty().any { !school || it.compatible(row.info) }) {
+        if (seen[row.identity()].orEmpty().any { !school || it.compatible(row.info) }) {
             duplicates.add(row)
             continue
         }

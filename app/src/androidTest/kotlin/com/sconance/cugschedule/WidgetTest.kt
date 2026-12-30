@@ -15,7 +15,7 @@ class WidgetTest {
 
     @Test fun layoutsAndSettings() = runBlocking {
         val prefs = context.getSharedPreferences("widget-test-options", 0)
-        val selected = DisplayOptions(timeline = true, highlight = true, fade = true, wallTheme = true,
+        val selected = DisplayOptions(gridLines = true, timeline = true, highlight = true, fade = true, wallTheme = true,
             mask = 40, brightness = 85, blur = 4, opacity = 80, scheme = 3)
         selected.save(prefs)
         assertEquals(selected, prefs.options())
@@ -28,6 +28,23 @@ class WidgetTest {
             assertTrue(title.isNotBlank())
             assertEquals(0, bitmap.getPixel(0, 0))
             assertTrue(bitmap.byteCount < 1800000)
+        }
+    }
+
+    @Test fun agendaPagesAndStyle() = runBlocking {
+        val style = WidgetStyle(null, android.graphics.Color.WHITE, 88, 14, 115, 7, true)
+        style.save(context, -777)
+        try {
+            assertEquals(style, widgetStyle(context, -777))
+            val week = com.sconance.cugschedule.data.DemoScheduleRepository().loadWeek("demo", 1)
+            val now = week.monday.atTime(8, 0)
+            var pages = 0
+            val first = drawScheduleWidget(WidgetKind.AGENDA, week, now, DisplayOptions(), style, 300, 125, 2f) { pages = it }
+            assertTrue(pages >= 3)
+            val last = drawScheduleWidget(WidgetKind.AGENDA, week, now, DisplayOptions(), style, 300, 125, 2f, page = pages - 1)
+            assertFalse(first.first.sameAs(last.first))
+        } finally {
+            context.deleteSharedPreferences("widget--777")
         }
     }
 

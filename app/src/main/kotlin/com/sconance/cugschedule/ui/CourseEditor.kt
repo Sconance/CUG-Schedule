@@ -2,7 +2,6 @@
 
 package com.sconance.cugschedule.ui
 
-import android.app.DatePickerDialog
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.toArgb
@@ -14,8 +13,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.sconance.cugschedule.contract.*
@@ -23,7 +22,7 @@ import com.sconance.cugschedule.data.lessons
 import java.time.DayOfWeek
 import java.time.LocalDate
 
-internal sealed interface Editor {
+internal sealed interface Editor : java.io.Serializable {
     data object Records : Editor
     data object ExtraPicker : Editor
     data object All : Editor
@@ -33,7 +32,7 @@ internal sealed interface Editor {
     data class Confirm(val message: String, val edit: CourseEdit) : Editor
 }
 
-private fun LessonSlot.description() = "$date 第$firstPeriod–${lastPeriod}节 ${campus?.label() ?: "跟随课表"} ${room.orEmpty()}"
+private fun LessonSlot.description() = "$date ${fixed.label(firstPeriod, lastPeriod)} ${campus?.label() ?: "跟随课表"} ${room.orEmpty()}"
 
 @Composable
 internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult?,
@@ -57,7 +56,8 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
     }
     val days = "一二三四五六日"
     val all = 1..week.term.weekCount
-    val seed = Meeting(week.axisDate(preferredDate).dayOfWeek, 1, 2, setOf(week.week.coerceIn(1, week.term.weekCount)))
+    val seedDate = maxOf(week.axisDate(preferredDate), week.term.startsOn.takeIf { week.week == 1 } ?: week.monday)
+    val seed = Meeting(seedDate.dayOfWeek, 1, 2, setOfNotNull(week.term.weekOn(seedDate)))
     when (page) {
         Editor.Records, Editor.ExtraPicker -> {
             val extra = page == Editor.ExtraPicker
@@ -84,7 +84,7 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                                 Column(Modifier.padding(12.dp)) {
                                     Text(name, style = MaterialTheme.typography.titleMedium)
                                     if (change == null) {
-                                        val date = week.axisDate(preferredDate).coerceIn(week.term.startsOn, week.term.endsOn)
+                                        val date = seedDate
                                         TextButton({ open(Editor.Once(course, LessonSlot(date, 1, 2, null), null)) }) { Text("添加补课") }
                                     } else {
                                         val summary = listOfNotNull(record.original?.slot()?.description(), change.target?.description()).joinToString(" → ")
@@ -99,14 +99,17 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                 })
         }
         Editor.All -> {
-            var query by remember { mutableStateOf("") }
+            var query by rememberSaveable { mutableStateOf("") }
             var picking by remember { mutableStateOf<Course?>(null) }
-            val courses = week.courses.sortedBy { it.details.name }.filter { course ->
-                val draft = course.details
-                query.isBlank() || listOf(draft.name, draft.teacher.orEmpty(), draft.info.code)
-                    .any { it.contains(query.trim(), ignoreCase = true) } ||
-                    draft.meetings.any { it.room.orEmpty().contains(query.trim(), true) } ||
-                    course.changes.any { it.target?.room.orEmpty().contains(query.trim(), true) }
+            val index = remember(week.courses) {
+                week.courses.sortedBy { it.details.name }.associateWith { course ->
+                    val draft = course.details
+                    (listOf(draft.name, draft.teacher.orEmpty(), draft.info.code, draft.info.teachingClass) +
+                        draft.meetings.mapNotNull { it.room } + course.changes.mapNotNull { it.target?.room }).joinToString("\n")
+                }
+            }
+            val courses = remember(index, query) {
+                index.filterValues { it.contains(query.trim(), ignoreCase = true) }.keys.toList()
             }
             FormPageDialog(onDismissRequest = close, title = { Text("课程管理 · ${week.courses.size} 门") },
                 confirmButton = { Button({ open(Editor.Form(null, seed)) }) { Text("＋ 添加课程") } },
@@ -114,8 +117,7 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                     Column(Modifier.fillMaxSize()) {
                         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
                             label = { Text("搜索课程、教师、教室或代码") }, singleLine = true)
-                        Text("点击色块修改颜色，同名课程共用配色", Modifier.padding(vertical = 8.dp),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
                         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (courses.isEmpty()) item { Text(if (query.isBlank()) "当前课表还没有课程" else "没有匹配课程") }
                             items(courses, key = { it.id }) { course ->
@@ -133,7 +135,7 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                                                       course.changes.mapNotNull { it.target?.room }).distinct()
                                                   if (rooms.isNotEmpty()) Text(rooms.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                                               }
-                                              Text("课程详情 ›", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                                              Text("›", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
                                         }
                                         TextButton({ picking = course }, contentPadding = PaddingValues(horizontal = 8.dp)) {
                                             Box(Modifier.size(22.dp).background(display.color(course.id, draft.name), CircleShape)
@@ -148,7 +150,7 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                     }
                 })
             picking?.let { course ->
-                ColorChooser(course.details.name, display.color(course.id, course.details.name).toArgb(),
+                ColorChooser(course.details.name + " · 同名课程共用配色", display.color(course.id, course.details.name).toArgb(),
                     { picking = null }) { rgb ->
                     setColor(course, rgb)
                     picking = null
@@ -158,24 +160,24 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
         is Editor.Detail -> {
             val course = week.courses.find { it.id == page.courseId }
             if (course == null) {
-                AlertDialog(onDismissRequest = { open(Editor.All) }, title = { Text("课程不存在") },
-                    confirmButton = { TextButton({ open(Editor.All) }) { Text("返回课程管理") } })
+                AlertDialog(onDismissRequest = close, title = { Text("课程不存在") },
+                    confirmButton = { TextButton(close) { Text("返回") } })
             } else {
-                var selectedWeek by remember(course.id) { mutableIntStateOf(week.week.coerceIn(1, week.term.weekCount)) }
+                var selectedWeek by rememberSaveable(course.id) { mutableIntStateOf(week.week.coerceIn(1, week.term.weekCount)) }
                 val draft = course.details
                 val records = remember(course, week.term) { course.records(week.term) }
                 val occurrences = remember(course, selectedWeek, week.term) {
-                    course.lessons(week.term, selectedWeek).sortedWith(compareBy({ it.date }, { it.firstPeriod }))
+                    course.lessons(week.term, selectedWeek).sortedWith(compareBy({ it.date }, { it.slot().time(week.campus)?.start }))
                 }
-                FormPageDialog(onDismissRequest = { open(Editor.All) }, title = { Text(draft.name) },
+                FormPageDialog(onDismissRequest = close, title = { Text(draft.name) },
                     confirmButton = { Button({ open(Editor.Form(course)) }) { Text("编辑整门课") } },
-                    dismissButton = { TextButton({ open(Editor.All) }) { Text("‹ 课程管理") } }, text = {
+                    dismissButton = { TextButton(close) { Text("返回") } }, text = {
                         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             draft.teacher?.let { Text("教师 · $it") }
                             CourseInfoText(draft.info)
                             FormSection("常规上课安排")
                             draft.meetings.forEach { m ->
-                                Text("周${days[m.day.value-1]} 第${m.firstPeriod}–${m.lastPeriod}节 · ${(m.campus ?: week.campus).label()}")
+                                Text("周${days[m.day.value-1]} ${m.fixed.label(m.firstPeriod, m.lastPeriod)} · ${(m.campus ?: week.campus).label()}")
                                 m.room?.let { Text("教室 · $it") }
                                 Text("${m.weeks.compactWeeks()} 周", style = MaterialTheme.typography.bodySmall)
                             }
@@ -196,8 +198,8 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                                 Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
                                     color = MaterialTheme.colorScheme.surfaceVariant) {
                                     Column(Modifier.padding(10.dp)) {
-                                        val time = lesson.slot().time(week.campus)
-                                        Text("${lesson.date} · 第${lesson.firstPeriod}–${lesson.lastPeriod}节")
+                                        val time = if (lesson.fixed == null) lesson.slot().time(week.campus) else null
+                                        Text("${lesson.date} · ${lesson.fixed.label(lesson.firstPeriod, lesson.lastPeriod)}")
                                         Text(listOfNotNull(time?.let { "${it.start}–${it.end}" },
                                             (lesson.campus ?: week.campus).label(), lesson.room).joinToString(" · "),
                                             style = MaterialTheme.typography.bodySmall)
@@ -240,8 +242,7 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
             confirmButton = { TextButton({ submit(page.edit) }, enabled = !saving) { Text("确认") } },
             dismissButton = { TextButton(close) { Text("取消") } })
         is Editor.Once -> {
-            val context = LocalContext.current
-            var slot by remember(page) { mutableStateOf(page.slot) }
+            var slot by rememberSaveable(page) { mutableStateOf(page.slot) }
             var discard by remember(page) { mutableStateOf(false) }
             val cancel = { if (!saving) { if (slot != page.slot) discard = true else close() } }
             if (discard) DiscardChanges({ discard = false }, close)
@@ -252,16 +253,13 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                         FormSection("调整课程")
                         Text(page.course.details.name)
                         if (!extra) Text("原安排 · ${page.slot.description()}")
-                        OutlinedButton({
-                            val d = slot.date
-                            DatePickerDialog(context, { _, y, m, day -> slot = slot.copy(date = LocalDate.of(y, m + 1, day)) },
-                                d.year, d.monthValue - 1, d.dayOfMonth).show()
-                        }) { Text("${slot.date} · 修改日期") }
+                        DateField(slot.date, "上课日期") { slot = slot.copy(date = it) }
                         Text(week.term.weekOn(slot.date)?.let { "第${it}周 周${days[slot.date.dayOfWeek.value-1]}" } ?: "日期超出学期")
-                        val limit = campusChoice(slot.campus, week.campus, slot.date, slot.firstPeriod, slot.lastPeriod) {
+                        val limit = campusChoice(slot.campus, week.campus, slot.date, slot.firstPeriod, slot.lastPeriod, slot.fixed) {
                             slot = slot.copy(campus = it)
                         }
-                        SlotFields(slot.firstPeriod, slot.lastPeriod, slot.room, limit) { a, b, room ->
+                        SlotFields(slot.firstPeriod, slot.lastPeriod, slot.room, limit, slot.fixed,
+                            slot.copy(fixed = null).time(week.campus), { slot = slot.copy(fixed = it) }) { a, b, room ->
                             slot = slot.copy(firstPeriod = a, lastPeriod = b, room = room)
                         }
                         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -270,13 +268,13 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                     Button({
                         submit(if (page.occurrence == null) CourseEdit.Extra(page.course.id, slot)
                             else CourseEdit.Move(page.course.id, page.occurrence, slot))
-                    }, modifier = Modifier.widthIn(min = 112.dp).heightIn(min = 48.dp), enabled = !saving && week.term.weekOn(slot.date) != null && (extra || slot != page.slot)) { Text(if (saving) "保存中…" else "保存调整") }
+                    }, modifier = Modifier.widthIn(min = 112.dp).heightIn(min = 48.dp), enabled = !saving && week.term.weekOn(slot.date) != null && slot.fixed?.valid != false && (extra || slot != page.slot)) { Text(if (saving) "保存中…" else "保存调整") }
                 }, dismissButton = { TextButton(cancel) { Text("取消") } })
         }
         is Editor.Form -> {
             val course = page.course
-            val initial = remember(page) { course?.details ?: CourseDraft("", listOf(page.seed ?: seed)) }
-            var draft by remember(page) { mutableStateOf(initial) }
+            val initial = rememberSaveable(page) { course?.details ?: CourseDraft("", listOf(page.seed ?: seed)) }
+            var draft by rememberSaveable(page) { mutableStateOf(initial) }
             var discard by remember(page) { mutableStateOf(false) }
             val cancel = { if (!saving) { if (draft != initial) discard = true else close() } }
             if (discard) DiscardChanges({ discard = false }, close)
@@ -292,13 +290,16 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                             }
                             HorizontalDivider()
                             FormSection("上课时段 ${i+1}")
-                            ChoiceRow(days.map { "周$it" }, m.day.value) { update(m.copy(day = DayOfWeek.of(it))) }
+                            ChoiceRow(days.map { "周$it" }, m.day.value) { val day = DayOfWeek.of(it)
+                                update(m.copy(day = day, weeks = if (week.term.firstMonday.with(day) < week.term.startsOn) m.weeks - 1 else m.weeks)) }
                             val sample = m.weeks.firstOrNull { it == week.week } ?: m.weeks.minOrNull() ?: week.week
                             val date = week.term.firstMonday.plusWeeks(sample - 1L).with(m.day)
-                            val limit = campusChoice(m.campus, week.campus, date, m.firstPeriod, m.lastPeriod) {
+                            val limit = campusChoice(m.campus, week.campus, date, m.firstPeriod, m.lastPeriod, m.fixed) {
                                 update(m.copy(campus = it))
                             }
-                            SlotFields(m.firstPeriod, m.lastPeriod, m.room, limit) { a, b, room ->
+                            SlotFields(m.firstPeriod, m.lastPeriod, m.room, limit, m.fixed,
+                                LessonSlot(date, m.firstPeriod, m.lastPeriod, campus = m.campus).time(week.campus),
+                                { update(m.copy(fixed = it)) }) { a, b, room ->
                                 update(m.copy(firstPeriod = a, lastPeriod = b, room = room))
                             }
                             var customWeeks by remember(i) { mutableStateOf(false) }
@@ -316,7 +317,7 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                                         Text(when (mode) { WeekPattern.ALL -> "全选"; WeekPattern.ODD -> "单周"; WeekPattern.EVEN -> "双周" })
                                     }
                                 }
-                                TextButton(enabled = week.week in 1..week.term.weekCount, onClick = { update(m.copy(weeks = setOf(week.week).intersect(allowed))); customWeeks = false }) { Text("仅本周") }
+                                TextButton(enabled = week.week in 1..week.term.weekCount, onClick = { update(m.copy(weeks = setOf(week.week).intersect(allowed))); customWeeks = false }) { Text("仅第${week.week}周") }
                                 TextButton({ customWeeks = !customWeeks }) { Text(if (customWeeks) "收起自定义" else "自定义周次") }
                             }
                             if (customWeeks) all.chunked(5).forEach { row ->
@@ -339,14 +340,14 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                         OutlinedButton({ draft = draft.copy(meetings = draft.meetings + seed) }, Modifier.fillMaxWidth()) { Text("＋ 添加上课时间和地点") }
                         HorizontalDivider()
                         CourseInfoFields(draft.info) { draft = draft.copy(info = it) }
-                        if (course?.schoolName != null) Text("保存修改后，教务同步会保留本地版本。")
+                        if (course?.schoolName != null) Text("同步时保留手动修改")
                     }
                 }, confirmButton = {
                     Column {
                         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         Button({ submit(if (course == null) CourseEdit.Add(draft) else CourseEdit.Update(course.id, draft)) },
                             modifier = Modifier.widthIn(min = 112.dp).heightIn(min = 48.dp),
-                            enabled = !saving && draft != initial && draft.info.validCredits && draft.name.isNotBlank() && draft.meetings.all { it.weeks.isNotEmpty() }) { Text(if (saving) "保存中…" else "保存课程") }
+                            enabled = !saving && draft != initial && draft.info.validCredits && draft.name.isNotBlank() && draft.meetings.all { it.fixed?.valid != false && it.weeks.isNotEmpty() }) { Text(if (saving) "保存中…" else "保存课程") }
                     }
                 }, dismissButton = { TextButton(cancel) { Text("取消") } })
         }
@@ -387,8 +388,23 @@ private fun PeriodPicker(label: String, selected: Int, limit: Int, modifier: Mod
 }
 
 @Composable
-private fun SlotFields(first: Int, last: Int, room: String?, limit: Int, change: (Int, Int, String) -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
+private fun SlotFields(first: Int, last: Int, room: String?, limit: Int,
+                       fixed: ClassTime?, initial: ClassTime?, setTime: (ClassTime?) -> Unit,
+                       change: (Int, Int, String) -> Unit) {
+    var lastTime by rememberSaveable { mutableStateOf(fixed) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(fixed == null, { if (fixed != null) { lastTime = fixed; setTime(null) } }, { Text("按节次") })
+        FilterChip(fixed != null, {
+            if (fixed == null) setTime(lastTime ?: initial ?: ClassTime(java.time.LocalTime.of(8, 0), java.time.LocalTime.of(9, 35)))
+        }, { Text("自定义时间") })
+    }
+    if (fixed != null) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ClockField(fixed.start, "开始", Modifier.weight(1f)) { setTime(fixed.copy(start = it, end = shiftedEnd(fixed.start, fixed.end, it))) }
+            ClockField(fixed.end, "结束", Modifier.weight(1f)) { setTime(fixed.copy(end = it)) }
+        }
+        if (!fixed.valid) Text("结束时间需晚于开始时间", color = MaterialTheme.colorScheme.error)
+    } else BoxWithConstraints(Modifier.fillMaxWidth()) {
         if (maxWidth < 280.dp || LocalDensity.current.fontScale > 1.4f) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PeriodPicker("开始节次", first, limit, Modifier.fillMaxWidth()) { change(it, maxOf(it, last), room.orEmpty()) }
@@ -405,7 +421,7 @@ private fun SlotFields(first: Int, last: Int, room: String?, limit: Int, change:
 
 @Composable
 private fun campusChoice(selected: Campus?, default: Campus, date: LocalDate, first: Int, last: Int,
-                         select: (Campus?) -> Unit): Int {
+                         fixed: ClassTime?, select: (Campus?) -> Unit): Int {
     Text("上课校区")
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         FilterChip(selected == null, { select(null) }, { Text("跟随课表（${default.label()}）") })
@@ -414,6 +430,7 @@ private fun campusChoice(selected: Campus?, default: Campus, date: LocalDate, fi
         }
     }
     val periods = (selected ?: default).scheduleOn(date).periods
+    if (fixed != null) return periods.size
     if (last > periods.size) Text("该校区仅有 ${periods.size} 节，请重新选择结束节次", color = MaterialTheme.colorScheme.error)
     else Text("$date · ${periods[first-1].start}–${periods[last-1].end}", style = MaterialTheme.typography.bodySmall)
     return periods.size

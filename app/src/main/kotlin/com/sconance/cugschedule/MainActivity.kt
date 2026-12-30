@@ -2,6 +2,12 @@ package com.sconance.cugschedule
 
 import androidx.core.content.edit
 import android.os.Bundle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import com.sconance.cugschedule.presentation.WeekContent
+import com.sconance.cugschedule.ui.WallpaperCache
+import com.sconance.cugschedule.ui.options
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -26,6 +32,15 @@ import com.sconance.cugschedule.ui.ImportHost
 import com.sconance.cugschedule.ui.UpdateHost
 
 class MainActivity : ComponentActivity() {
+    private var restored: Bundle? = null
+    override fun onSaveInstanceState(outState: Bundle) {
+        val state = model.state.value
+        outState.putString("table", state.activeTableId)
+        if (!state.followingToday) outState.putInt("week", state.week)
+        state.pickedDate?.let { outState.putLong("picked", it.toEpochDay()) }
+        super.onSaveInstanceState(outState)
+    }
+
     private val model by viewModels<ScheduleViewModel> {
         viewModelFactory {
             initializer {
@@ -37,7 +52,9 @@ class MainActivity : ComponentActivity() {
                         LocalCourseStore(filesDir, showSamples = debugData, seedSamples = false),
                         LocalCatalogSettings(applicationContext, debugData)
                     ),
-                    initialTableId = getSharedPreferences("general", MODE_PRIVATE).let {
+                    restoredWeek = restored?.takeIf { it.containsKey("week") }?.getInt("week"),
+                    restoredPick = restored?.takeIf { it.containsKey("picked") }?.let { java.time.LocalDate.ofEpochDay(it.getLong("picked")) },
+                    initialTableId = restored?.getString("table") ?: getSharedPreferences("general", MODE_PRIVATE).let {
                         if (it.getBoolean("restoreLast", false)) it.getString("lastTable", null) else null
                     }
                 )
@@ -62,14 +79,50 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         unregisterReceiver(dateChanges)
-        sendBroadcast(widgetRefresh(this))
+        if (WidgetChanges.dirty.getAndSet(false)) sendBroadcast(widgetRefresh(this))
         super.onStop()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        restored = savedInstanceState
         super.onCreate(savedInstanceState)
+        // Hold the system launch surface until the first timetable can paint its background.
+        val root = window.decorView
+        var ready = false
+        val gate = object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (ready) root.viewTreeObserver.removeOnPreDrawListener(this)
+                return ready
+            }
+        }
+        root.viewTreeObserver.addOnPreDrawListener(gate)
+        root.postDelayed({ if (!ready) { ready = true; root.invalidate() } }, 800L)
+        lifecycleScope.launch {
+            try {
+                val id = model.state.first { it.activeTableId != null || it.content !is WeekContent.Loading }
+                    .activeTableId ?: return@launch
+                val options = getSharedPreferences("display-$id", 0).options()
+                options.photo?.let { WallpaperCache.prepare(applicationContext, it, options.blur) }
+                model.state.first { it.content !is WeekContent.Loading }
+                kotlinx.coroutines.android.awaitFrame()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The timetable can still open with its theme background.
+            } finally {
+                ready = true
+                root.invalidate()
+            }
+        }
+        restored = null
         setContent {
             val state by model.state.collectAsStateWithLifecycle()
+            LaunchedEffect(state.courseResult, state.tableResult, state.importState) {
+                if (state.courseResult is com.sconance.cugschedule.contract.CourseResult.Saved ||
+                    state.tableResult is com.sconance.cugschedule.contract.TableResult.Saved ||
+                    state.importState is com.sconance.cugschedule.contract.ImportState.Saved)
+                    WidgetChanges.dirty.set(true)
+            }
             LaunchedEffect(state.activeTableId) {
                 state.activeTableId?.let { id ->
                     getSharedPreferences("general", MODE_PRIVATE).edit { putString("lastTable", id) }

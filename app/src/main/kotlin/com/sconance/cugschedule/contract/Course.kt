@@ -19,8 +19,9 @@ data class Meeting(
     val lastPeriod: Int,
     val weeks: Set<Int>,
     val room: String? = null,
-    val campus: Campus? = null
-)
+    val campus: Campus? = null,
+    val fixed: ClassTime? = null
+) : java.io.Serializable
 
 data class CourseInfo(
     val credits: String = "",
@@ -28,7 +29,7 @@ data class CourseInfo(
     val teachingClass: String = "",
     val assessment: String = "",
     val notes: String = ""
-) {
+) : java.io.Serializable {
     val validCredits get() = credits.isBlank() || credits.trim().matches(Regex("[0-9]+([.][0-9]+)?"))
 
     fun normalized() = CourseInfo(credits.trim(), code.trim(), teachingClass.trim(), assessment.trim(), notes.trim())
@@ -45,13 +46,13 @@ data class CourseDraft(
     val meetings: List<Meeting>,
     val teacher: String? = null,
     val info: CourseInfo = CourseInfo()
-)
+) : java.io.Serializable
 
 data class Course(val id: String, val details: CourseDraft, val changes: List<LessonChange> = emptyList(),
                   val schoolName: String? = null, val locallyEdited: Boolean = false,
-                  val originalInfo: CourseInfo? = null)
+                  val originalInfo: CourseInfo? = null) : java.io.Serializable
 
-sealed interface CourseEdit {
+sealed interface CourseEdit : java.io.Serializable {
     @ConsistentCopyVisibility
     data class Confirmed internal constructor(val edit: CourseEdit) : CourseEdit
     sealed interface Adjust : CourseEdit {
@@ -84,7 +85,7 @@ internal fun Meeting.overlaps(other: Meeting, term: Term, default: Campus): Bool
     return weeks.any { w ->
         if (w !in other.weeks) return@any false
         val date = term.firstMonday.plusWeeks(w - 1L).with(day)
-        LessonSlot(date, firstPeriod, lastPeriod, room, campus).overlaps(
-            LessonSlot(date, other.firstPeriod, other.lastPeriod, other.room, other.campus), default)
+        LessonSlot(date, firstPeriod, lastPeriod, room, campus, fixed).overlaps(
+            LessonSlot(date, other.firstPeriod, other.lastPeriod, other.room, other.campus, other.fixed), default)
     }
 }

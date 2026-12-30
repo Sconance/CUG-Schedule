@@ -29,9 +29,11 @@ internal data class DisplayOptions(
     val brightness: Int = 100,
     val mask: Int = 0,
     val opacity: Int = 100,
-    val scheme: Int = 0
-) {
+    val scheme: Int = 0,
+    val gridLines: Boolean = false
+) : java.io.Serializable {
     fun save(prefs: SharedPreferences) {
+        com.sconance.cugschedule.WidgetChanges.dirty.set(true)
         prefs.edit {
             clear().putInt("font", font).putInt("height", height)
                 .putBoolean("weekends", weekends).putBoolean("inactive", inactive)
@@ -48,7 +50,7 @@ internal data class DisplayOptions(
                 .putInt("brightness", brightness)
                 .putInt("mask", mask)
                 .putInt("opacity", opacity)
-                .putInt("scheme", scheme)
+                .putInt("scheme", scheme).putBoolean("gridLines", gridLines)
             background?.let { putInt("background", it) }
             colors.forEach { (id, color) -> putInt("course:$id", color) }
         }
@@ -72,7 +74,7 @@ internal fun SharedPreferences.options() = DisplayOptions(
     getInt("brightness", 100).coerceIn(40, 150),
     getInt("mask", 0).coerceIn(0, 80),
     getInt("opacity", 100).coerceIn(40, 100),
-    getInt("scheme", 0).coerceIn(0, 3)
+    getInt("scheme", 0).coerceIn(0, 3), getBoolean("gridLines", false)
 )
 
 internal fun DisplayOptions.label(lesson: Lesson, name: String = lesson.name) = listOfNotNull(
@@ -87,13 +89,13 @@ internal fun WeekSchedule.placeholders(): List<Lesson> {
         course.details.meetings.mapNotNull { m ->
             val date = monday.with(m.day)
             if (week in m.weeks || date < term.startsOn || blocked.any {
-                it.date == date && it.firstPeriod <= m.lastPeriod && m.firstPeriod <= it.lastPeriod
+                it.slot().overlaps(LessonSlot(date, m.firstPeriod, m.lastPeriod, m.room, m.campus, m.fixed), campus)
             }) return@mapNotNull null
             if (m.weeks.none { w -> w in 1..term.weekCount && course.changes.none {
                 it.occurrenceId == course.keyFor(w, m)
             } }) return@mapNotNull null
             Lesson("inactive:${course.id}:${m.day}:${m.firstPeriod}", course.id, course.details.name,
-                date, m.firstPeriod, m.lastPeriod, m.room, course.details.teacher, m.campus)
+                date, m.firstPeriod, m.lastPeriod, m.room, course.details.teacher, m.campus, m.fixed)
         }
     }.distinct()
 }

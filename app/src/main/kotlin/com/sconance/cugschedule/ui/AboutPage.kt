@@ -2,6 +2,7 @@ package com.sconance.cugschedule.ui
 
 import android.content.Intent
 import androidx.core.net.toUri
+import androidx.core.content.edit
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -19,6 +20,7 @@ import com.sconance.cugschedule.data.*
 import kotlinx.coroutines.*
 
 internal class UpdateSession(initial: SemesterDefault) {
+    var automatic by mutableStateOf<Boolean?>(null)
     var semester by mutableStateOf(initial)
     var manual by mutableStateOf(false)
     var checking by mutableStateOf(false)
@@ -39,12 +41,30 @@ internal val LocalUpdates = staticCompositionLocalOf { UpdateSession(bundledSeme
 internal fun UpdateHost(
     checkRelease: () -> Release? = ::latestRelease,
     checkSemester: (android.content.SharedPreferences) -> SemesterDefault = ::refreshSemester,
+    askBeforeNetwork: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
     val prefs = remember { context.applicationContext.getSharedPreferences("updates", 0) }
-    val state = remember { UpdateSession(prefs.semesterDefault()) }
-    LaunchedEffect(state.request) {
+    val state = remember {
+        UpdateSession(prefs.semesterDefault()).apply {
+            automatic = if (askBeforeNetwork) prefs.all["automatic"] as? Boolean else true
+        }
+    }
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            val cutoff = System.currentTimeMillis() - 86400000L
+            updateFolder(context).listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
+        }
+    }
+    LaunchedEffect(state.automatic) {
+        if (askBeforeNetwork) state.automatic?.let { prefs.edit { putBoolean("automatic", it) } }
+    }
+    LaunchedEffect(state.request, state.automatic) {
+        if (!state.manual && state.automatic != true) {
+            state.checking = false
+            return@LaunchedEffect
+        }
         state.checking = true
         val config = async(Dispatchers.IO) { runCatching { checkSemester(prefs) } }
         val release = async(Dispatchers.IO) { runCatching { checkRelease() } }
@@ -57,6 +77,7 @@ internal fun UpdateHost(
             state.upgrade = next
         } else if (state.manual) {
             state.message = when {
+                result.exceptionOrNull() is RateLimited -> "GitHub 请求次数已达上限，请稍后再试"
                 result.isFailure -> "版本检查失败，请稍后重试"
                 next == null -> "暂无新版本"
                 else -> "当前已是最新版本"
@@ -76,26 +97,33 @@ internal fun UpdateHost(
                 .padding(16.dp)) { Text(status) }
         }
         state.upgrade?.let { release ->
-            AlertDialog(onDismissRequest = { state.upgrade = null },
-                title = { Text("发现新版本 " + release.tag) },
+            key(release) { UpdateDialog(release, { state.upgrade = null }, state::checkNow) }
+        }
+        if (state.automatic == null) {
+            var reading by remember { mutableStateOf(false) }
+            if (reading) FormPageDialog(onDismissRequest = { reading = false },
+                title = { Text("隐私政策") }, text = { PolicyText() },
+                confirmButton = { TextButton({ reading = false }) { Text("返回") } })
+            else AlertDialog(onDismissRequest = { state.automatic = false },
+                title = { Text("启动时检查更新？") },
                 text = {
-                    Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("当前版本 " + BuildConfig.VERSION_NAME, style = MaterialTheme.typography.bodySmall)
-                        Text(release.notes.ifBlank { "新版本已发布，是否前往下载？" })
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        Text("课表和考试保存在本机。自动检查会连接 GitHub 获取版本和学期配置，GitHub 可接收 IP 地址等网络信息。不会发送你的课表或教务账号。")
+                        TextButton({ reading = true }) { Text("阅读隐私政策") }
+                        Text("选择仅手动检查也能正常使用课表，随时可在「关于」中更改。")
                     }
                 },
-                confirmButton = {
-                    Button({
-                        state.upgrade = null
-                        val url = PROJECT_URL + "/releases/tag/" + release.tag
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
-                            .onFailure { state.message = "无法打开浏览器" }
-                    }) { Text("前往更新") }
-                },
-                dismissButton = { TextButton({ state.upgrade = null }) { Text("稍后再说") } })
+                confirmButton = { Button({ state.automatic = true }) { Text("允许自动检查") } },
+                dismissButton = { TextButton({ state.automatic = false }) { Text("仅手动检查") } })
         }
     }
+}
+
+@Composable
+private fun PolicyText() {
+    val resources = LocalResources.current
+    val text = remember(resources) { resources.openRawResource(R.raw.privacy).bufferedReader().use { it.readText() } }
+    Text(text, Modifier.verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodyMedium)
 }
 
 @Composable
@@ -103,7 +131,15 @@ internal fun AboutPage(close: () -> Unit) {
     val state = LocalUpdates.current
     val context = LocalContext.current
     var license by remember { mutableStateOf(false) }
-    BackHandler { if (license) license = false else close() }
+    var privacy by remember { mutableStateOf(false) }
+    BackHandler { if (privacy) privacy = false else if (license) license = false else close() }
+    if (privacy) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
+            PageTitle("隐私政策", { privacy = false })
+            PolicyText()
+        }
+        return
+    }
     if (license) {
         val resources = LocalResources.current
         val text = remember(resources) { resources.openRawResource(R.raw.mit_license).bufferedReader().use { it.readText() } }
@@ -125,11 +161,27 @@ internal fun AboutPage(close: () -> Unit) {
         }
         HubRow("版本 " + BuildConfig.VERSION_NAME, "点击检查更新",
             state::checkNow, !state.manual, Mark.Update)
-        FormSection("本版更新")
-        Text("Beta 3 新增四种桌面小部件、当前时间线和上课高亮，支持壁纸取色和更多课程配色，优化滑动切周。")
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("启动时检查版本和学期配置", Modifier.weight(1f))
+            Switch(state.automatic == true, { state.automatic = it })
+        }
+        var log by remember { mutableStateOf(false) }
+        HubRow("更新日志", "", { log = true })
+        if (log) AlertDialog(onDismissRequest = { log = false }, title = { Text("更新日志") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FormSection("Beta 4")
+                    Text("课程和调补课可指定起止时间。新增月历、时间滚轮、网格线开关和教务导入指引。")
+                    Text("重做四种桌面课表，近日课程支持跨周。优化课表滚动，支持应用内下载更新。")
+                    Text("壁纸在本机预加载，课表显示设置支持实时预览。ICS 保留自定义时间，编辑时自动保存草稿。")
+                    FormSection("Beta 3")
+                    Text("新增桌面小部件、当前时间线、上课高亮和壁纸取色，优化滑动切周。")
+                    FormSection("Beta 2")
+                    Text("支持浏览学期前后的自然周，合并课程管理和配色，新增缓存清理。")
+                }
+            }, confirmButton = { TextButton({ log = false }) { Text("关闭") } })
         FormSection("数据与隐私")
-        Text("课程和考试保存在本机。教务登录由学校网页处理。检查更新时会访问 GitHub。",
-            style = MaterialTheme.typography.bodyMedium)
+        HubRow("隐私政策", "", { privacy = true })
         HubRow("开源许可", "MIT License", { license = true })
         HubRow("项目主页", "GitHub · CUG-Schedule", {
             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, PROJECT_URL.toUri())) }

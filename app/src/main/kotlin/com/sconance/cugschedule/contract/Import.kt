@@ -68,7 +68,7 @@ internal fun List<ImportedLesson>.asDrafts(term: Term, campus: Campus): List<Cou
         val groups = mutableListOf<MutableList<Meeting>>()
         for ((pattern, dates) in rows.groupBy {
             val s = it.slot
-            Meeting(s.date.dayOfWeek, s.firstPeriod, s.lastPeriod, emptySet(), s.room, s.campus)
+            Meeting(s.date.dayOfWeek, s.firstPeriod, s.lastPeriod, emptySet(), s.room, s.campus, s.fixed)
         }) {
             val meeting = pattern.copy(weeks = dates.map { term.weekOn(it.slot.date)!! }.toSortedSet())
             val group = groups.find { existing ->

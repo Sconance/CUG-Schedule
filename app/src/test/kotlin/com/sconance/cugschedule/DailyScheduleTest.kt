@@ -26,8 +26,8 @@ class DailyScheduleTest {
         assertEquals(listOf(other), at(9, 35))
         assertTrue(at(10, 5).isEmpty())
         assertEquals(listOf(tomorrow), week.widgetLessons(WidgetKind.TODAY, day.plusDays(1).atStartOfDay()))
-        assertEquals(2, week.widgetLessons(WidgetKind.AGENDA, day.atTime(23, 59)).size)
-        assertEquals(3, week.widgetLessons(WidgetKind.CLOCK, day.atTime(23, 59)).size)
+        assertEquals(3, week.widgetLessons(WidgetKind.AGENDA, day.atTime(23, 59)).size)
+        assertEquals(2, week.widgetLessons(WidgetKind.CLOCK, day.atTime(23, 59)).size)
     }
 
     @Test fun clockLineUsesActualDateAndBreakBoundaries() {

@@ -29,6 +29,11 @@ internal suspend fun clearAppCache(context: Context) = withContext(Dispatchers.M
     withContext(Dispatchers.IO) {
         cookies.flush()
         check(!cookies.hasCookies())
+        val updates = com.sconance.cugschedule.data.updateFolder(context)
+        check(!updates.exists() || updates.deleteRecursively())
+        WallpaperCache.clear()
+        context.cacheDir.listFiles { file -> file.name.startsWith("wall-") && file.extension == "png" }
+            ?.forEach { it.delete() }
         val exports = File(context.cacheDir, "schedule-share")
         check(!exports.exists() || exports.deleteRecursively())
     }
@@ -39,11 +44,11 @@ internal fun ClearCacheRow() {
     val context = LocalContext.current
     var confirm by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    HubRow("清空缓存", "清理临时文件并退出教务登录", { confirm = true }, !busy, Mark.Clear)
+    HubRow("清空缓存", "同时退出教务登录", { confirm = true }, !busy, Mark.Clear)
     if (confirm) AlertDialog(
         onDismissRequest = { if (!busy) confirm = false },
         title = { Text(if (busy) "正在清理…" else "清空缓存并退出教务？") },
-        text = { Text("将清除应用内的教务登录状态、网页数据和分享临时文件。课表、考试、设置和已导出的文件都会保留。") },
+        text = { Text("将清除应用内的教务登录状态、网页数据、更新安装包和分享临时文件。课表、考试、设置和已导出的文件都会保留。") },
         confirmButton = {
             TextButton({ busy = true }, enabled = !busy) { Text("确认清空", color = MaterialTheme.colorScheme.error) }
         },

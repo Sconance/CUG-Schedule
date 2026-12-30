@@ -58,8 +58,7 @@ private fun EventTime.summary() = "$title\n$start–$end  $place"
 internal fun ConflictDialog(check: ConflictCheck) {
     val conflicts = check.pending
     when {
-        check.busy -> AlertDialog(onDismissRequest = {}, confirmButton = {},
-            text = { Text("正在检查时间冲突…") })
+        check.busy -> SaveShield()
         check.failed -> AlertDialog(onDismissRequest = { check.failed = false },
             text = { Text("读取安排失败，请返回重试。") },
             confirmButton = { TextButton({ check.failed = false }) { Text("返回修改") } })
@@ -67,7 +66,7 @@ internal fun ConflictDialog(check: ConflictCheck) {
             title = { Text("发现 ${conflicts.size} 处时间冲突") },
             text = {
                 LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    item { Text("继续保存会保留重叠的安排。") }
+                    item { Text("允许时间重叠") }
                     items(conflicts) { clash ->
                         HorizontalDivider()
                         Text("${clash.proposed.date} · ${clash.table}", style = MaterialTheme.typography.titleSmall)

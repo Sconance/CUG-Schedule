@@ -74,10 +74,18 @@ sealed interface ScheduleAction {
 class ScheduleViewModel(
     private val repository: ScheduleRepository,
     initialTableId: String? = null,
+    restoredWeek: Int? = null,
+    restoredPick: LocalDate? = null,
     private val dateNow: () -> LocalDate = { LocalDate.now() }
 ) : ViewModel() {
-    private val current = MutableStateFlow(ScheduleUiState(today = dateNow(),
-        term = initialTableId?.let { id -> repository.catalog().tables.find { it.id == id }?.term }))
+    private val current = MutableStateFlow(run {
+        val catalog = repository.catalog()
+        val table = catalog.tables.firstOrNull { it.id == initialTableId }
+            ?: catalog.tables.firstOrNull { it.id == catalog.defaultId }
+        val week = restoredWeek?.takeIf { table != null && table.id == initialTableId && it in table.term.browsingWeeks }
+        ScheduleUiState(today = dateNow(), catalog = catalog, term = table?.term, week = week ?: 1,
+            followingToday = week == null, pickedDate = restoredPick?.takeIf { table?.id == initialTableId })
+    })
     val state = current.asStateFlow()
     private var request: Job? = null
 
@@ -270,7 +278,8 @@ class ScheduleViewModel(
                 val terms = selection.terms.ifEmpty { repository.listTerms() }
                 ensureActive()
                 val catalog = repository.catalog()
-                val term = selection.term ?: terms.find { it.timetableId == catalog.defaultId } ?: terms.firstOrNull()
+                val term = selection.term?.takeIf { selected -> terms.any { it.id == selected.id } }
+                    ?: terms.find { it.timetableId == catalog.defaultId } ?: terms.firstOrNull()
                 if (term == null) {
                     current.value = ScheduleUiState(content = WeekContent.NoTerms, today = dateNow(),
                         catalog = catalog, tableResult = current.value.tableResult, importState = current.value.importState)

@@ -16,7 +16,25 @@ private const val SEMESTER_API = "https://raw.githubusercontent.com/Sconance/CUG
 
 internal data class SemesterDefault(val revision: Long, val start: LocalDate)
 internal val bundledSemester = SemesterDefault(1, LocalDate.of(2026, 8, 31))
-internal data class Release(val tag: String, val notes: String)
+internal data class Release(val tag: String, val notes: String, val apk: ApkAsset? = null)
+internal data class ApkAsset(val url: String, val size: Long, val sha256: String)
+internal class RateLimited : java.io.IOException()
+
+private fun apkAsset(json: JSONObject, tag: String): ApkAsset? {
+    val assets = json.optJSONArray("assets") ?: return null
+    val name = "CUG-Schedule-$tag.apk"
+    val url = "$PROJECT_URL/releases/download/$tag/$name"
+    for (i in 0 until assets.length()) {
+        val asset = assets.optJSONObject(i) ?: continue
+        if (asset.optString("state") != "uploaded" || asset.optString("name") != name ||
+            asset.optString("browser_download_url") != url) continue
+        val size = asset.optLong("size")
+        val digest = asset.optString("digest")
+        if (size in 1L..134217728L && digest.matches(Regex("sha256:[a-fA-F0-9]{64}")))
+            return ApkAsset(url, size, digest.substringAfter(':').lowercase())
+    }
+    return null
+}
 
 internal fun parseSemester(raw: String): SemesterDefault {
     val json = JSONObject(raw)
@@ -52,7 +70,7 @@ private fun readRelease(json: JSONObject, beta: Boolean): Release? {
     val betaTag = "-beta." in tag
     if ((json.optBoolean("prerelease") && !betaTag) || (betaTag && !beta)) return null
     require(versionParts(tag) != null)
-    return Release(tag, if (json.isNull("body")) "" else json.getString("body").trim().take(12000))
+    return Release(tag, if (json.isNull("body")) "" else json.getString("body").trim().take(12000), apkAsset(json, tag))
 }
 
 internal fun newestBetaOrStable(raw: String): Release? {
@@ -76,6 +94,7 @@ private fun get(url: String, limit: Int): String? {
         conn.setRequestProperty("User-Agent", "CUG-Schedule")
         val status = conn.responseCode
         if (status == 404 && url == RELEASE_API) return null
+        if (status == 429 || (status == 403 && conn.getHeaderField("X-RateLimit-Remaining") == "0")) throw RateLimited()
         check(status == 200)
         return conn.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
             val data = StringBuilder()

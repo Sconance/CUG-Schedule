@@ -126,7 +126,7 @@ internal fun importExamConflicts(plan: ImportPreview, include: Boolean, choice: 
         if (row.slot.date !in days) continue
         val slot = row.slot
         check(Lesson("", "", row.name, slot.date, slot.firstPeriod, slot.lastPeriod, slot.room,
-            row.teacher, slot.campus).event(table))
+            row.teacher, slot.campus, slot.fixed).event(table))
     }
     val weeks = days.keys.mapNotNull(table.term::weekOn).distinct()
     for (revision in plan.revisions.filter { it.before.id in choice.updates }) {

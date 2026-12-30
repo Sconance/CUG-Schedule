@@ -12,7 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.drop
@@ -30,7 +29,8 @@ internal fun WeekPager(
     val latestChange by rememberUpdatedState(change)
     LaunchedEffect(index, count) {
         if (pager.settledPage != index || pager.currentPage != index) {
-            pager.animateScrollToPage(index, animationSpec = tween(280))
+            if (kotlin.math.abs(pager.currentPage - index) > 2) pager.scrollToPage(index)
+            else pager.animateScrollToPage(index, animationSpec = tween(240))
         }
     }
     LaunchedEffect(pager) {
@@ -42,9 +42,8 @@ internal fun WeekPager(
         beyondViewportPageCount = 0,
         flingBehavior = PagerDefaults.flingBehavior(pager, snapAnimationSpec = tween(220)),
         key = { it }) { i ->
-        // Reuse the page's rendered grid while Pager changes its position.
         Box(Modifier.fillMaxSize().graphicsLayer {
-            compositingStrategy = CompositingStrategy.Offscreen
+            compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
         }) { page(i) }
     }
 }

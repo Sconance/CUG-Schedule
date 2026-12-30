@@ -112,3 +112,15 @@ internal fun FormSection(title: String) {
 internal fun ExitConfirmation(show: Boolean, hide: () -> Unit, close: () -> Unit) {
     if (show) DiscardChanges(hide) { hide(); close() }
 }
+
+@Composable
+internal fun DelayedProgress() {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(180); visible = true }
+    if (visible) LinearProgressIndicator(Modifier.fillMaxWidth())
+}
+
+@Composable
+internal fun SaveShield() {
+    Dialog(onDismissRequest = {}) { DelayedProgress() }
+}

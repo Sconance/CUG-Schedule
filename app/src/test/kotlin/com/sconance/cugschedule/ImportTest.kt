@@ -96,8 +96,10 @@ class ImportTest {
             SUMMARY:取消
             STATUS:CANCELLED
         """), existing)
-        assertEquals(2, plan.warnings.size)
-        assertEquals(5, plan.lessons.single().slot.firstPeriod)
+        assertEquals(1, plan.warnings.size)
+        assertEquals(2, plan.lessons.size)
+        assertEquals(5, plan.lessons.first().slot.firstPeriod)
+        assertEquals("14:30", plan.lessons.last().slot.fixed?.start.toString())
     }
 
     @Test fun checksExistingAndInternalConflictsAndKeepsOldCourses() = runTest {

@@ -25,7 +25,7 @@ fun Campus.scheduleOn(date: LocalDate = LocalDate.now()): BellSchedule = when {
 internal fun Campus.changeOn(date: LocalDate): BellSchedule? =
     scheduleOn(date).takeIf { it != scheduleOn(date.minusDays(1)) }
 
-data class ClassTime(val start: LocalTime, val end: LocalTime)
+data class ClassTime(val start: LocalTime, val end: LocalTime) : java.io.Serializable
 
 interface CampusSettings {
     fun read(timetableId: String): Campus

@@ -51,6 +51,16 @@ class LocalCourseStore(private val directory: File, private val showSamples: Boo
         return File(directory, "courses-v1-${UUID.nameUUIDFromBytes(key.toByteArray())}.json")
     }
 
+    private fun JSONObject.fixedTime(): ClassTime? {
+        if (!has("from") && !has("until")) return null
+        return ClassTime(java.time.LocalTime.parse(getString("from")),
+            java.time.LocalTime.parse(getString("until"))).also { require(it.valid) }
+    }
+
+    private fun JSONObject.withTime(time: ClassTime?) = apply {
+        if (time != null) put("from", time.start.toString()).put("until", time.end.toString())
+    }
+
     private fun decode(term: Term): List<Course> {
         val file = file(term)
         if (!file.exists()) return if (seedSamples) samples() else emptyList()
@@ -63,7 +73,7 @@ class LocalCourseStore(private val directory: File, private val showSamples: Boo
                 val weeks = m.getJSONArray("weeks")
                 Meeting(DayOfWeek.of(m.getInt("day")), m.getInt("first"), m.getInt("last"),
                     List(weeks.length()) { weeks.getInt(it) }.toSet(), m.optString("room").ifBlank { null },
-                    m.optString("campus").takeIf { it.isNotEmpty() }?.let(Campus::valueOf))
+                    m.optString("campus").takeIf { it.isNotEmpty() }?.let(Campus::valueOf), m.fixedTime())
             }
             val changes = if (row.has("changes")) row.getJSONArray("changes") else JSONArray()
             val exceptions = List(changes.length()) { j ->
@@ -72,7 +82,7 @@ class LocalCourseStore(private val directory: File, private val showSamples: Boo
                 val target = if (c.has("date")) LessonSlot(
                     LocalDate.parse(c.getString("date")), c.getInt("first"), c.getInt("last"),
                     c.optString("room").ifBlank { null },
-                    c.optString("campus").takeIf { it.isNotEmpty() }?.let(Campus::valueOf)
+                    c.optString("campus").takeIf { it.isNotEmpty() }?.let(Campus::valueOf), c.fixedTime()
                 ) else null
                 LessonChange(c.getString("occurrence"), week, target)
             }
@@ -82,7 +92,7 @@ class LocalCourseStore(private val directory: File, private val showSamples: Boo
                     row.optString("assessment"), row.optString("notes"))), exceptions,
                 row.optString("schoolName").ifBlank { null }, row.optBoolean("edited"),
                 if (row.has("sourceCode")) CourseInfo(code = row.optString("sourceCode"),
-                    teachingClass = row.optString("sourceClass")) else null)
+                    teachingClass = row.optString("sourceClass")) else null).let { if (row.optInt("keyVersion") >= 2) it else it.migrateKeys() }
         }
     }
 
@@ -92,7 +102,7 @@ class LocalCourseStore(private val directory: File, private val showSamples: Boo
             val slots = JSONArray()
             for (m in details.meetings) {
                 slots.put(JSONObject().put("day", m.day.value).put("first", m.firstPeriod)
-                    .put("last", m.lastPeriod).put("weeks", JSONArray(m.weeks)).put("room", m.room).put("campus", m.campus?.name))
+                    .put("last", m.lastPeriod).put("weeks", JSONArray(m.weeks)).put("room", m.room).put("campus", m.campus?.name).withTime(m.fixed))
             }
             val exceptions = JSONArray()
             for (change in changes) {
@@ -100,11 +110,11 @@ class LocalCourseStore(private val directory: File, private val showSamples: Boo
                 change.originalWeek?.let { item.put("week", it) }
                 change.target?.let { slot ->
                     item.put("date", slot.date.toString()).put("first", slot.firstPeriod)
-                        .put("last", slot.lastPeriod).put("room", slot.room).put("campus", slot.campus?.name)
+                        .put("last", slot.lastPeriod).put("room", slot.room).put("campus", slot.campus?.name).withTime(slot.fixed)
                 }
                 exceptions.put(item)
             }
-            rows.put(JSONObject().put("schoolName", schoolName).put("edited", edited)
+            rows.put(JSONObject().put("keyVersion", 2).put("schoolName", schoolName).put("edited", edited)
                 .put("sourceCode", originalInfo?.code).put("sourceClass", originalInfo?.teachingClass)
                 .put("changes", exceptions).put("id", id).put("name", details.name)
                 .put("credits", details.info.credits).put("code", details.info.code)

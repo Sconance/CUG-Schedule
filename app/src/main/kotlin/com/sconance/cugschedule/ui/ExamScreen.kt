@@ -10,6 +10,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -28,7 +30,7 @@ import com.sconance.cugschedule.data.*
 @Composable
 internal fun ExamScreen(active: Timetable?, tables: List<Timetable>, entries: List<ExamTable>,
                         loadWeek: suspend (String, Int) -> com.sconance.cugschedule.contract.WeekSchedule,
-                        save: (ExamTable) -> Unit, remove: (String) -> Unit, initialImport: Boolean = false, initialExam: Exam? = null, initialAdd: Boolean = false, close: () -> Unit) {
+                        save: suspend (ExamTable) -> Unit, remove: (String) -> Unit, initialImport: Boolean = false, initialExam: Exam? = null, initialAdd: Boolean = false, preferredDate: java.time.LocalDate? = null, close: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("exam-view", 0) }
     var weekly by remember { mutableStateOf(prefs.getBoolean("weekly", false)) }
@@ -49,7 +51,7 @@ internal fun ExamScreen(active: Timetable?, tables: List<Timetable>, entries: Li
         ?: entries.firstOrNull { initialExam != null && initialExam in it.rows }
     var detail by remember { mutableStateOf(listOfNotNull(initialExam)) }
     val selectionKey = "selected:" + (active?.id ?: "independent")
-    var selected by remember(active?.id) { mutableStateOf(initialTable?.id ?: prefs.getString(selectionKey, null)) }
+    var selected by rememberSaveable(active?.id) { mutableStateOf(initialTable?.id ?: prefs.getString(selectionKey, null)) }
     LaunchedEffect(selected) { prefs.edit { putString(selectionKey, selected) } }
     val current = if (initialAdd) entries.find { it.id == selected && active?.id in it.targets }
         ?: entries.firstOrNull { active?.id in it.targets }
@@ -58,28 +60,53 @@ internal fun ExamScreen(active: Timetable?, tables: List<Timetable>, entries: Li
     var browser by remember { mutableStateOf(initialImport) }
     var editing by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
-    var manual by remember { mutableStateOf(initialAdd) }
-    var original by remember { mutableStateOf<Exam?>(null) }
+    var manual by rememberSaveable { mutableStateOf(initialAdd) }
+    var original by rememberSaveable { mutableStateOf<Exam?>(null) }
     var removing by remember { mutableStateOf<Exam?>(null) }
     var restoreDetail by remember { mutableStateOf<List<Exam>>(emptyList()) }
+    val scope = rememberCoroutineScope()
+    var writing by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    fun persist(table: ExamTable, done: () -> Unit) {
+        if (writing) return
+        writing = true
+        scope.launch {
+            try {
+                save(table)
+                done()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                failed = true
+            } finally { writing = false }
+        }
+    }
+    if (failed) AlertDialog(onDismissRequest = { failed = false }, text = { Text("保存失败，请重试") },
+        confirmButton = { TextButton({ failed = false }) { Text("关闭") } })
     fun endDetail() {
         detail = emptyList()
         if (initialExam != null || initialAdd) close()
+    }
+    if (writing) {
+        BackHandler { }
+        DelayedProgress()
     }
     if (manual) {
         val check = rememberConflictCheck()
         val linkedTable = tables.firstOrNull { it.id == active?.id && it.id in current?.targets.orEmpty() }
             ?: tables.firstOrNull { it.id in current?.targets.orEmpty() }
-        ExamEditor(active, entries, current, original, { if (initialAdd) close(); manual = false; detail = restoreDetail; restoreDetail = emptyList() }, linkedTable) { changed, replacement ->
+        ExamEditor(active, entries, current, original, { if (initialAdd) close(); manual = false; detail = restoreDetail; restoreDetail = emptyList() }, linkedTable, preferredDate.takeIf { initialAdd }) { changed, replacement ->
             check.run({ examConflicts(changed, original, replacement, entries, tables, loadWeek) }) {
-                save(changed)
-                selected = changed.id
-                endDetail()
-                manual = false
-                restoreDetail = emptyList()
+                persist(changed) {
+                    selected = changed.id
+                    endDetail()
+                    manual = false
+                    restoreDetail = emptyList()
+                }
             }
         }
         ConflictDialog(check)
+        if (writing) SaveShield()
         return
     }
     if (detail.isNotEmpty()) ExamDetail(detail, ::endDetail,
@@ -89,9 +116,10 @@ internal fun ExamScreen(active: Timetable?, tables: List<Timetable>, entries: Li
         if (current != null) AlertDialog(onDismissRequest = { removing = null; detail = restoreDetail; restoreDetail = emptyList() },
             title = { Text("删除这场考试？") },
             text = { Text("「${exam.name}」\n${exam.time}\n将从「${current.name}」及其关联课表中移除，保留考试表和其他考试。") },
-            confirmButton = { TextButton({ save(current.changeExam(exam, null)); endDetail(); removing = null; restoreDetail = emptyList() }) { Text("确认删除") } },
+            confirmButton = { TextButton({ persist(current.changeExam(exam, null)) { endDetail(); removing = null; restoreDetail = emptyList() } }) { Text("确认删除") } },
             dismissButton = { TextButton({ removing = null; detail = restoreDetail; restoreDetail = emptyList() }) { Text("取消") } })
     }
+    if (writing && removing != null) SaveShield()
     val rows = preview ?: current?.rows.orEmpty()
     val back = { if (preview != null && !initialImport) preview = null else close() }
     BackHandler { back() }
@@ -103,13 +131,16 @@ internal fun ExamScreen(active: Timetable?, tables: List<Timetable>, entries: Li
         val check = rememberConflictCheck()
         ExamDestination(entries, tables, active, if (preview == null) current else null, rows, { editing = false }) { changed ->
             check.run({ batchExamConflicts(changed, entries, tables, loadWeek) }) {
-                save(changed)
-                selected = changed.id
-                editing = false
-                preview = null
+                persist(changed) {
+                    selected = changed.id
+                    editing = false
+                    preview = null
+                    if (initialImport) close()
+                }
             }
         }
         ConflictDialog(check)
+        if (writing) SaveShield()
     }
     if (deleting && current != null) AlertDialog(onDismissRequest = { deleting = false },
         title = { Text("删除「${current.name}」？") },
@@ -127,10 +158,10 @@ internal fun ExamScreen(active: Timetable?, tables: List<Timetable>, entries: Li
                     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 5.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("考试表", fontSize = 18.sp, fontWeight = FontWeight.Bold, lineHeight = 21.sp)
+                            Text("考试表", fontSize = 21.sp, fontWeight = FontWeight.Bold, lineHeight = 26.sp)
                             Box {
                                 Text((current?.name ?: "暂无考试表") + " ▾",
-                                    Modifier.clickable { tableMenu = true }, fontSize = 11.sp,
+                                    Modifier.clickable { tableMenu = true }, fontSize = 12.sp,
                                     color = scheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 DropdownMenu(tableMenu, { tableMenu = false }) {
                                     entries.forEach { entry ->
@@ -142,7 +173,7 @@ internal fun ExamScreen(active: Timetable?, tables: List<Timetable>, entries: Li
                             }
                         }
                         TextButton({ original = null; manual = true }, contentPadding = PaddingValues(horizontal = 3.dp),
-                            modifier = Modifier.size(48.dp).semantics { contentDescription = "添加考试" }) { Text("＋", fontSize = 22.sp) }
+                            modifier = Modifier.size(48.dp).semantics { contentDescription = "添加考试" }) { Text("＋", fontSize = 23.sp) }
                         Box {
                             TextButton({ headerMenu = true }, contentPadding = PaddingValues(horizontal = 3.dp),
                                 modifier = Modifier.size(48.dp).semantics { contentDescription = "更多考试操作" }) { Text("⋮", fontSize = 24.sp) }
@@ -199,7 +230,7 @@ internal fun ExamScreen(active: Timetable?, tables: List<Timetable>, entries: Li
     Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().padding(16.dp)) {
         PageTitle("核对考试信息", back)
         Text("${rows.first().term} · ${rows.size} 场 · 点按查看详情")
-        Text("请核对学期并确认未筛选课程。下一步选择保存位置。")
+        Text("请核对学期和考试场次")
         key(current?.id, preview) {
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(vertical = 12.dp)) {
@@ -286,7 +317,7 @@ private fun ExamDestination(entries: List<ExamTable>, tables: List<Timetable>, a
                 if (plan != null) {
                     Text("新增 " + plan.additions.size + " 场 · 重复 " + plan.duplicates +
                         " 场 · 已选更新 " + selected.size + " 场", fontWeight = FontWeight.Bold)
-                    Text("勾选要更新的考试。未勾选、手动维护和教务未列出的考试都会保留。")
+                    Text("仅更新勾选的考试")
                     if (plan.additions.isEmpty() && plan.updates.none { !it.locked } && plan.ambiguous.isEmpty())
                         Text("没有需要同步的考试。", color = MaterialTheme.colorScheme.primary)
                     plan.additions.forEach { Text("新增 · " + it.name + "  " + it.time) }
@@ -318,7 +349,7 @@ private fun ExamDestination(entries: List<ExamTable>, tables: List<Timetable>, a
             OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("考试表名称") }, singleLine = true, isError = duplicate)
             if (duplicate) Text("名称已使用，请改名或选择原考试表", color = MaterialTheme.colorScheme.error)
             Text("添加到哪些课表？", Modifier.padding(top = 14.dp), style = MaterialTheme.typography.titleMedium)
-            Text("可以多选，不选则独立保存。可在「设置 → 课表显示设置」管理课表上的考试显示。")
+            Text("可多选，留空则独立保存")
             tables.forEach { table ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(table.id in ids, { ids = if (it) ids + table.id else ids - table.id })

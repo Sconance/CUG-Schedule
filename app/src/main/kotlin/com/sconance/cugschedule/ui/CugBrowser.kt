@@ -2,6 +2,8 @@ package com.sconance.cugschedule.ui
 
 import android.annotation.SuppressLint
 import android.webkit.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.edit
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -17,6 +19,28 @@ import com.sconance.cugschedule.importer.*
 @Composable
 internal fun CugBrowser(onClose: () -> Unit, onExams: ((List<Exam>) -> Unit)? = null,
                         onExtract: (CugSource) -> Unit = {}) {
+    val prefs = LocalContext.current.getSharedPreferences("portal-tips", 0)
+    val exams = onExams != null
+    val key = if (exams) "exams" else "courses"
+    var guide by remember(key) { mutableStateOf(!prefs.getBoolean(key, false)) }
+    var hide by remember(key) { mutableStateOf(false) }
+    if (guide) AlertDialog(onDismissRequest = { guide = false },
+        title = { Text(if (exams) "考试导入教程" else "课表导入教程") },
+        text = {
+            Column {
+                val page = if (exams) "考试信息查询" else "个人课表查询"
+                Text("登录信息门户后点击教务管理→信息查询→$page，再点击下方按钮即可导入")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(hide, { hide = it })
+                    Text("不再提示")
+                }
+            }
+        }, confirmButton = {
+            TextButton({
+                if (hide) prefs.edit { putBoolean(key, true) }
+                guide = false
+            }) { Text("我知道了") }
+        })
     var web by remember { mutableStateOf<WebView?>(null) }
     var host by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }

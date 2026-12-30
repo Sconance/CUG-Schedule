@@ -1,5 +1,6 @@
 package com.sconance.cugschedule.ui
 
+import com.sconance.cugschedule.contract.Lesson
 import com.sconance.cugschedule.contract.Period
 import com.sconance.cugschedule.contract.WeekSchedule
 import com.sconance.cugschedule.importer.Exam
@@ -13,20 +14,63 @@ internal data class ExamBlock(val item: TimedExam, val top: Float, val bottom: F
     fun overlaps(from: Float, to: Float) = top < to && bottom > from
 }
 
-// All columns share period boundaries. Expand only breaks containing an exam endpoint.
-internal class ExamGrid(private val week: WeekSchedule, rows: List<Exam>, dates: List<LocalDate>) {
+// All columns share period boundaries. Expand only breaks containing a timed endpoint.
+internal class ExamGrid(private val week: WeekSchedule, rows: List<Exam>, dates: List<LocalDate>,
+                        lessons: List<Lesson> = week.lessons) {
     private val timed = rows.mapNotNull { it.timed() }.filter { it.date in dates }
     val fallback = rows - timed.map { it.exam }.toSet()
-    private val gaps = timed.flatMap { item ->
-        val periods = week.periodsOn(item.date)
-        listOf(item.start, item.end).mapNotNull { time ->
-            if (periods.any { time >= it.start && time <= it.end }) null
-            else periods.count { it.end < time }
+    private val endpoints = timed.map { Triple(it.date, it.start, it.end) } +
+        lessons.filter { it.date in dates }.mapNotNull { lesson ->
+            lesson.fixed?.let { Triple(lesson.date, it.start, it.end) }
+        }
+    private val gaps = endpoints.flatMap { (date, from, to) ->
+        val periods = week.gridPeriods(date)
+        listOf(from, to).mapNotNull { time ->
+            if (periods.any { time >= it.start && time <= it.end } &&
+                !(time == from && periods.zipWithNext().any { (a, b) -> a.end == from && b.start == to })) null
+            else periods.count { it.end <= time }
         }
     }.toSet()
     fun gap(index: Int) = index in gaps
     fun top(index: Int) = (index + gaps.count { it <= index }).toFloat()
     val height = week.periods.size + gaps.size
+
+    // Stretch very short intervals within one row using the same monotone scale
+    // for lessons, exams and the clock. Adjacent events always share one boundary.
+    private val scales = endpoints.groupBy { it.first }.mapValues { (date, events) ->
+        val periods = week.gridPeriods(date)
+        val short = events.mapNotNull { (_, a, b) ->
+            val start = position(periods, a)
+            val end = position(periods, b)
+            if (end - start < .55f && start.toInt() == kotlin.math.ceil(end).toInt() - 1) start to end else null
+        }
+        short.groupBy { it.first.toInt() }.mapValues { (row, ranges) ->
+            val stops = (ranges.flatMap { listOf(it.first, it.second) } + listOf(row.toFloat(), row + 1f)).distinct().sorted()
+            val weights = stops.zipWithNext().map { (a, b) ->
+                if (ranges.any { it.first <= a && it.second >= b }) maxOf(1.25f, b - a) else b - a
+            }
+            val total = weights.sum()
+            val targets = weights.runningFold(row.toFloat()) { y, w -> y + w / total }
+            stops.zip(targets)
+        }
+    }
+    private fun locate(date: LocalDate, time: LocalTime): Float {
+        val y = position(week.gridPeriods(date), time)
+        val points = scales[date]?.get(y.toInt()) ?: return y
+        val next = points.indexOfFirst { it.first >= y }
+        if (next <= 0) return y
+        val (a, start) = points[next - 1]
+        val (b, end) = points[next]
+        return start + (y - a) * (end - start) / (b - a)
+    }
+
+    private fun span(lesson: Lesson): Pair<Float, Float> {
+        val time = lesson.fixed ?: return top(lesson.firstPeriod - 1) to top(lesson.lastPeriod - 1) + 1
+        return locate(lesson.date, time.start) to locate(lesson.date, time.end)
+    }
+    private val spans = lessons.filter { it.date in dates }.associateWith(::span)
+    fun start(lesson: Lesson) = (spans[lesson] ?: span(lesson)).first
+    fun finish(lesson: Lesson) = (spans[lesson] ?: span(lesson)).second
 
     fun clockPosition(date: LocalDate, time: LocalTime): Float? {
         val rows = week.gridPeriods(date)
@@ -34,7 +78,7 @@ internal class ExamGrid(private val week: WeekSchedule, rows: List<Exam>, dates:
         if (rows.none { time in it.start..it.end } && !gap(i)) {
             return if (i in 1 until rows.size) top(i) else null
         }
-        return position(rows, time)
+        return locate(date, time)
     }
 
     private fun position(periods: List<Period>, time: LocalTime): Float {
@@ -50,12 +94,6 @@ internal class ExamGrid(private val week: WeekSchedule, rows: List<Exam>, dates:
     }
 
     val blocks = timed.map {
-        val periods = week.periodsOn(it.date)
-        val start = position(periods, it.start)
-        val end = position(periods, it.end)
-        // A short exam may expand within its own row, never into a neighbouring class.
-        val limit = kotlin.math.ceil(end)
-        val top = minOf(start, limit - .65f)
-        ExamBlock(it, top, maxOf(end, top + .65f).coerceAtMost(limit))
+        ExamBlock(it, locate(it.date, it.start), locate(it.date, it.end))
     }
 }

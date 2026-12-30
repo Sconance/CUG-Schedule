@@ -14,7 +14,8 @@ data class Lesson(
     val lastPeriod: Int,
     val room: String?,
     val teacher: String?,
-    val campus: Campus? = null
+    val campus: Campus? = null,
+    val fixed: ClassTime? = null
 )
 data class WeekSchedule(
     val term: Term,
@@ -40,8 +41,8 @@ data class WeekSchedule(
     fun periodsOn(date: LocalDate): List<Period> = days.getValue(date).periods
 
     // Keep the default campus axis, adding Future City evening rows only when needed.
-    val extended = campus == Campus.NANWANGSHAN && (lessons.any { it.lastPeriod > 10 } ||
-        courses.any { course -> course.details.meetings.any { it.lastPeriod > 10 && it.campus == Campus.FUTURE_CITY } })
+    val extended = campus == Campus.NANWANGSHAN && (lessons.any { it.fixed == null && it.lastPeriod > 10 } ||
+        courses.any { course -> course.details.meetings.any { it.fixed == null && it.lastPeriod > 10 && it.campus == Campus.FUTURE_CITY } })
     fun gridPeriods(date: LocalDate) = if (extended)
         periodsOn(date) + Campus.FUTURE_CITY.scheduleOn(date).periods.drop(10) else periodsOn(date)
     val periods: List<Period> get() = gridPeriods(monday)

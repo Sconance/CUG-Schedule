@@ -133,7 +133,11 @@ class IcsSource(private val text: String) : ScheduleSource {
                             val last = periods.find { it.end == finish.toLocalTime() }
                             when {
                                 date < table.term.startsOn -> outside++
-                                first == null || last == null || finish.toLocalDate() != date -> skipped++
+                                finish.toLocalDate() != date || local.second != 0 || finish.second != 0 -> skipped++
+                                first == null || last == null || field("X-CUG-FIXED")?.value == "1" -> {
+                                    val time = ClassTime(local.toLocalTime(), finish.toLocalTime())
+                                    rows.add(ImportedLesson(name, teacher, LessonSlot(date, 1, 1, room, overrideCampus, time)))
+                                }
                                 else -> rows.add(ImportedLesson(name, teacher, LessonSlot(date, first.number, last.number, room, overrideCampus)))
                             }
                             if (rows.size > MAX_ROWS) throw ImportError("日历课程次数过多")
@@ -142,7 +146,7 @@ class IcsSource(private val text: String) : ScheduleSource {
                     if (freq == null) break
                     cursor = cursor.plusDays(1)
                 }
-                if (skipped > 0) warnings.add("$label 有 $skipped 次时间未匹配校区节次，已跳过")
+                if (skipped > 0) warnings.add("$label 有 $skipped 次跨日或含秒数，已跳过")
                 if (outside > 0) warnings.add("$label 超出学期的部分已跳过")
             } catch (e: ImportError) {
                 throw e

@@ -23,6 +23,16 @@ class DisplayStorageTest {
         val key = store.importImage(uri)
         assertEquals(32, store.read(uri.toString()).width)
         check(source.delete())
+        runBlocking {
+            val frame = WallpaperCache.prepare(context, key, 3)
+            assertEquals(8, frame.image.width)
+            check(frame === WallpaperCache.prepare(context, key, 3))
+            WallpaperCache.clear()
+            assertEquals(null, WallpaperCache.peek(key, 3))
+            val restored = WallpaperCache.prepare(context, key, 3)
+            assertEquals(frame.hue, restored.hue)
+            check(frame.image.sameAs(restored.image))
+        }
         for (saved in listOf(key, uri.toString())) {
             val copy = com.sconance.cugschedule.data.Wallpapers(context).read(saved)
             assertEquals(android.graphics.Color.CYAN, copy.getPixel(0, 0))

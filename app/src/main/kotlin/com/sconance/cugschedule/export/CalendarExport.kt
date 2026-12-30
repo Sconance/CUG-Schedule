@@ -71,6 +71,7 @@ internal fun calendarText(table: String, name: String, events: List<ShareEvent>,
         line("DTEND:${utc.format(e.date.atTime(e.end).atZone(wuhan))}")
         line("SUMMARY:" + (if (e.lesson == null) "【考试】" else "") + e.name.escapeText())
         if (e.lesson == null) line("X-CUG-KIND:EXAM")
+        if (e.lesson?.fixed != null) line("X-CUG-FIXED:1")
         e.lesson?.campus?.let { line("X-CUG-CAMPUS:${it.name}") }
         if (e.room.isNotBlank()) line("LOCATION:${e.room.escapeText()}")
         val description = listOfNotNull(e.campus.takeIf { it.isNotBlank() }?.let { "校区：$it" },

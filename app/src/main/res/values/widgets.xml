@@ -1,8 +1,9 @@
 <resources>
     <string name="widget_settings">桌面课表设置</string>
     <string name="widget_today">今日剩余</string>
-    <string name="widget_agenda">今日课程</string>
+    <string name="widget_agenda">近日课程</string>
     <string name="widget_week">本周课表</string>
-    <string name="widget_clock">本周课表 · 作息</string>
+    <string name="widget_clock">今日课程</string>
     <string name="widget_more">⋯</string>
+    <string name="widget_page">下一页</string>
 </resources>

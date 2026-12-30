@@ -158,7 +158,7 @@ class DemoScheduleRepository(
                     ?: if (edit.preserveCalibration && edit.start == old.term.startDate)
                         base.copy(calibratedMonday = old.term.calibratedMonday) else base
                 if (term != old.term || edit.campus != old.campus) for (course in courseStore.read(old.term)) {
-                    if (course.details.meetings.any { it.lastPeriod > (it.campus ?: edit.campus).scheduleOn(term.firstMonday).periods.size })
+                    if (course.details.meetings.any { it.fixed == null && it.lastPeriod > (it.campus ?: edit.campus).scheduleOn(term.firstMonday).periods.size })
                         return TableResult.Failed(TableIssue.PERIOD_LIMIT)
                     if (course.details.validate(term, edit.campus, allowOverlap = true) != null)
                         return TableResult.Failed(TableIssue.OUTSIDE_TERM)

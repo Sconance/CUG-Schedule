@@ -1,6 +1,5 @@
 package com.sconance.cugschedule.ui
 
-import android.app.DatePickerDialog
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -10,7 +9,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.sconance.cugschedule.contract.*
@@ -19,12 +17,7 @@ import java.time.LocalDate
 
 @Composable
 internal fun DateButton(date: LocalDate, select: (LocalDate) -> Unit) {
-    val context = LocalContext.current
-    OutlinedButton({
-        DatePickerDialog(context, { _, year, month, day ->
-            select(LocalDate.of(year, month + 1, day))
-        }, date.year, date.monthValue - 1, date.dayOfMonth).show()
-    }, Modifier.fillMaxWidth()) { Text("开学日期   $date   ·   修改") }
+    DateField(date, "开学日期", true, select)
 }
 
 @Composable
@@ -101,7 +94,7 @@ internal fun TableSettings(state: ScheduleUiState, table: Timetable,
                 var expand by remember { mutableStateOf(false) }
                 TextButton({ expand = !expand }) { Text(if (expand) "收起节次时间" else "查看完整节次时间") }
                 if (expand) periods.forEach { p -> Text("第 ${p.number} 节   ${p.start}–${p.end}") }
-                Text("常规课程跟随教学周，调课、补课和考试保留实际日期。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("调补课和考试日期不变", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 HorizontalDivider()
                 Text("课表操作", style = MaterialTheme.typography.titleMedium)
                 if (dirty) Text("先保存当前设置，再复制或打开课表。", color = MaterialTheme.colorScheme.onSurfaceVariant)

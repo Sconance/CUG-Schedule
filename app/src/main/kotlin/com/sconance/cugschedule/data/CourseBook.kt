@@ -9,7 +9,7 @@ internal fun CourseDraft.validate(term: Term, campus: Campus, allowOverlap: Bool
     if (meetings.isEmpty()) return CourseResult.Failed(CourseIssue.NO_MEETINGS)
     meetings.forEachIndexed { i, m ->
         val limit = (m.campus ?: campus).scheduleOn(term.firstMonday).periods.size
-        if (m.firstPeriod !in 1..limit || m.lastPeriod !in m.firstPeriod..limit)
+        if (m.fixed?.let { !it.valid } ?: (m.firstPeriod !in 1..limit || m.lastPeriod !in m.firstPeriod..limit))
             return CourseResult.Failed(CourseIssue.PERIODS, i)
         if (m.weeks.isEmpty() || m.weeks.any { it !in 1..term.weekCount })
             return CourseResult.Failed(CourseIssue.WEEKS, i)

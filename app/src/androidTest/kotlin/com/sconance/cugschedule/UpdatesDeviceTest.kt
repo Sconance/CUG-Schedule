@@ -22,13 +22,46 @@ class UpdatesDeviceTest {
         } finally { prefs.edit().clear().apply() }
     }
 
+    @Test fun manualModeDoesNotFetchUntilRequested() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("updates", 0)
+        val old = prefs.all["automatic"] as? Boolean
+        val calls = java.util.concurrent.CountDownLatch(2)
+        prefs.edit().putBoolean("automatic", false).apply()
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                val ready = java.util.concurrent.CountDownLatch(1)
+                lateinit var session: UpdateSession
+                scenario.onActivity { activity ->
+                    activity.setContent {
+                        CugTheme {
+                            UpdateHost({ calls.countDown(); null }, { calls.countDown(); bundledSemester }) {
+                                val current = LocalUpdates.current
+                                androidx.compose.runtime.SideEffect { session = current; ready.countDown() }
+                            }
+                        }
+                    }
+                }
+                assertTrue(ready.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                assertEquals(2L, calls.count)
+                scenario.onActivity { session.checkNow() }
+                assertTrue(calls.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            }
+        } finally {
+            val edit = prefs.edit()
+            if (old == null) edit.remove("automatic") else edit.putBoolean("automatic", old)
+            edit.apply()
+        }
+    }
+
     @Test fun updatePromptContainsReleaseNotesAndBothChoices() {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 activity.setContent {
                     CugTheme {
-                        UpdateHost({ Release("v99.0.0", "测试更新内容") }, { error("offline") }) { }
+                        UpdateHost({ Release("v99.0.0", "测试更新内容", ApkAsset("https://github.com/", 1234, "0".repeat(64))) }, { error("offline") }, askBeforeNetwork = false) { }
                     }
                 }
             }
@@ -41,7 +74,7 @@ class UpdatesDeviceTest {
             while (android.os.SystemClock.uptimeMillis() < deadline) {
                 labels.clear()
                 automation.rootInActiveWindow?.let(::visit)
-                if (labels.containsAll(listOf("测试更新内容", "稍后再说", "前往更新"))) return@use
+                if (labels.containsAll(listOf("测试更新内容", "稍后再说", "立即更新"))) return@use
                 android.os.SystemClock.sleep(100)
             }
             fail(labels.toString())

@@ -28,6 +28,8 @@ import com.sconance.cugschedule.data.indexByMonday
 import com.sconance.cugschedule.data.courseConflicts
 import com.sconance.cugschedule.data.importExamConflicts
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import androidx.compose.foundation.rememberScrollState
 import kotlinx.coroutines.withContext
 import com.sconance.cugschedule.presentation.WeekContent
 
@@ -39,21 +41,25 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
     val context = LocalContext.current.applicationContext
     val book = remember { ExamBook(context) }
     var revision by remember { mutableIntStateOf(0) }
-    var loaded by remember { mutableStateOf<Result<List<ExamTable>>?>(null) }
-    LaunchedEffect(state.catalog, revision) {
-        loaded = withContext(Dispatchers.IO) { runCatching { book.read(state.catalog.tables) } }
+    var loaded by remember(state.catalog, revision) { mutableStateOf<Result<List<ExamTable>>?>(null) }
+    val scope = rememberCoroutineScope()
+    val catalog = state.catalog
+    val pending = remember(catalog, revision) {
+        scope.async(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            runCatching { book.read(catalog.tables) }
+        }
     }
-    val lists = loaded ?: run {
-        LinearProgressIndicator(Modifier.fillMaxWidth())
-        return
-    }
+    LaunchedEffect(pending) { loaded = pending.await() }
+    val lists = loaded ?: Result.success(emptyList())
+    val settingsScroll = rememberScrollState()
+    val timetableScroll = rememberSaveable(active?.id, state.week) { mutableIntStateOf(0) }
+    var fromSettings by rememberSaveable { mutableStateOf<String?>(null) }
     var manage by rememberSaveable { mutableStateOf(false) }
     var initialDetail by rememberSaveable { mutableStateOf<String?>(null) }
-    var initialExam by remember { mutableStateOf<Exam?>(null) }
+    var initialExam by rememberSaveable { mutableStateOf<Exam?>(null) }
     var tablesFromSettings by rememberSaveable { mutableStateOf(false) }
-    var hubFromSettings by rememberSaveable { mutableStateOf(false) }
     var semester by rememberSaveable { mutableStateOf(false) }
-    var addingExam by remember { mutableStateOf(false) }
+    var addingExam by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
     var hub by rememberSaveable { mutableStateOf(false) }
     var examImport by rememberSaveable { mutableStateOf(false) }
@@ -66,6 +72,10 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
     fun openTables(detail: String? = null, fromSettings: Boolean = false) {
         send(ScheduleAction.ClearTableResult)
         initialDetail = detail; tablesFromSettings = fromSettings; manage = true; settings = false
+    }
+    if (loaded == null && (exams || sharing || state.importState is ImportState.Preview)) {
+        DelayedProgress()
+        return
     }
     if (semester && active != null) {
         fun finishSemester() { send(ScheduleAction.ClearTableResult); semester = false }
@@ -88,12 +98,13 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
         } else key(active?.id) {
             ExamScreen(active, state.catalog.tables, lists.getOrThrow(), loadWeek,
                 { updated ->
-                    book.save(updated)
+                    withContext(Dispatchers.IO) { book.save(updated) }
                     loaded = Result.success((lists.getOrThrow().filterNot { it.id == updated.id } + updated).sortedBy { it.name })
                 }, { id ->
                     book.remove(id)
                     loaded = Result.success(lists.getOrThrow().filterNot { it.id == id })
-                }, initialImport = examImport, initialExam = initialExam, initialAdd = addingExam) {
+                }, initialImport = examImport, initialExam = initialExam, initialAdd = addingExam,
+                    preferredDate = state.pickedDate ?: state.today) {
                 exams = false; addingExam = false; examImport = false; initialExam = null
             }
         }
@@ -101,7 +112,7 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
     }
     if (settings) {
         PageMotion(Modifier.fillMaxSize()) { SettingsHub(state, { settings = false }, { openTables(fromSettings = true) },
-            { settings = false; hubFromSettings = true; hub = true }, { send(ScheduleAction.ClearTableResult); semester = true }) }
+            { settings = false; fromSettings = "courses" }, { settings = false; fromSettings = "records" }, settingsScroll) }
         return
     }
     val forms = rememberSaveableStateHolder()
@@ -112,7 +123,6 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
         source = null
         browser = false
         hub = result !is ImportState.Saved
-        if (result is ImportState.Saved) hubFromSettings = false
     }
     when {
         result != null -> {
@@ -129,7 +139,7 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
                         check.run({ importExamConflicts(result.plan, action.includeConflicts, action.choice, lists.getOrThrow()) }) {
                             send(action)
                         }
-                    }) { close(); hub = false; hubFromSettings = false }
+                    }) { close(); hub = false }
                     ConflictDialog(check)
                 }
                 else -> Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().padding(24.dp),
@@ -164,8 +174,8 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
                 }
             }
         }
-        hub -> PageMotion(Modifier.fillMaxSize()) { ImportCenter(active, { hub = false; settings = hubFromSettings; hubFromSettings = false }, { browser = true },
-            { file.launch(arrayOf("*/*")) }, { examImport = true; exams = true }) }
+        hub -> PageMotion(Modifier.fillMaxSize()) { ImportCenter(active, { hub = false }, { browser = true },
+            { file.launch(arrayOf("text/calendar", "application/ics", "text/x-vcalendar", "application/octet-stream")) }, { examImport = true; exams = true }) }
         else -> {
             val check = rememberConflictCheck()
             val ready = (state.content as? WeekContent.Ready)?.schedule
@@ -183,7 +193,7 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
                     return
                 }
                 check.run({
-                    courseConflicts(active, ready.courses, lists.getOrThrow(), action.edit)
+                    courseConflicts(active, ready.courses, (loaded ?: pending.await()).getOrThrow(), action.edit)
                 }) { confirmed ->
                     send(if (confirmed) ScheduleAction.EditCourse(CourseEdit.Confirmed(action.edit)) else action)
                 }
@@ -197,11 +207,12 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
                 }, manageExams = { exams = true },
                     inspectExam = { initialExam = it; exams = true },
                     hasLinkedExams = byMonday.isNotEmpty(),
-                    quickImport = { hubFromSettings = false; hub = true },
+                    quickImport = { hub = true },
                     quickTables = { openTables() },
                     editSemester = { send(ScheduleAction.ClearTableResult); semester = true },
                     addExam = { addingExam = true; exams = true },
-                    quickSettings = { settings = true }) { dismiss ->
+                    quickSettings = { settings = true }, savedScroll = timetableScroll, editorFromSettings = fromSettings,
+                    backToSettings = { fromSettings = null; settings = true }) { dismiss ->
                     Column {
                         DropdownMenuItem({ Text("导入与同步") }, { dismiss(); hub = true })
                         DropdownMenuItem({ Text("分享课表") }, { dismiss(); sharing = true }, enabled = ready != null)
@@ -279,7 +290,7 @@ private fun TargetScreen(state: ScheduleUiState, close: () -> Unit, school: Bool
 internal fun Campus.label() = if (this == Campus.FUTURE_CITY) "未来城" else "南望山"
 
 private fun ImportedLesson.label() =
-    "${slot.date} 第 ${slot.firstPeriod}–${slot.lastPeriod} 节 · " +
+    "${slot.date} ${slot.fixed.label(slot.firstPeriod, slot.lastPeriod)} · " +
         listOfNotNull(name, teacher, slot.campus?.label() ?: "跟随课表", slot.room).joinToString(" · ") +
         info.summary().let { if (it.isBlank()) "" else "\n$it" }
 
@@ -325,7 +336,7 @@ private fun PreviewScreen(plan: ImportPreview, back: () -> Unit, send: (Schedule
                 }
             }
             if (plan.linkable.isNotEmpty()) item {
-                Text("旧版课程与教务完全一致。仅勾选需要今后跟随教务更新的课程。")
+                Text("勾选后跟随教务更新")
             }
             items(plan.linkable) { old ->
                 Pick("关联 · ${old.details.name}  ${old.details.summary()}", old.id, choice.links) {
@@ -362,7 +373,7 @@ private fun PreviewScreen(plan: ImportPreview, back: () -> Unit, send: (Schedule
 }
 
 private fun CourseDraft.summary() = listOfNotNull(teacher, info.summary().takeIf { it.isNotBlank() }, meetings.joinToString("；") {
-    "周${"一二三四五六日"[it.day.value - 1]} ${it.firstPeriod}–${it.lastPeriod}节 " +
+    "周${"一二三四五六日"[it.day.value - 1]} ${it.fixed.label(it.firstPeriod, it.lastPeriod)} " +
         "${it.weeks.sorted().joinToString(",")}周 ${it.campus?.label() ?: "跟随课表"} ${it.room.orEmpty()}"
 }).joinToString(" · ")
 

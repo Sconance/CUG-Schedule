@@ -42,7 +42,7 @@ internal val examScript = """
 })(document,0)
 """
 
-data class Exam(val fields: Map<String, String>) {
+data class Exam(val fields: Map<String, String>) : java.io.Serializable {
     val name get() = fields.getValue("kcmc")
     val time get() = fields.getValue("kssj")
     val term get() = "${fields["xnmc"]} 学年第 ${fields["xqmmc"]} 学期"
