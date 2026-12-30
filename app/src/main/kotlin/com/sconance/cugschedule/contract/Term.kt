@@ -26,7 +26,10 @@ data class Term(
     }
 
     fun displayWeek(date: LocalDate): Int =
-        weekOn(date) ?: if (date < startsOn) 1 else weekCount
+        Math.floorDiv(date.toEpochDay() - firstMonday.toEpochDay(), 7L).toInt() + 1
+
+    // Lazy pager offsets relative to week one, independent of the teaching period.
+    val browsingWeeks get() = -52_000..maxOf(52_000, weekCount)
 
     fun calibrate(today: LocalDate, week: Int): Term {
         require(week in 1..weekCount)

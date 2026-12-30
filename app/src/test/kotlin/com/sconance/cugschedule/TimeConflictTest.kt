@@ -25,6 +25,65 @@ class TimeConflictTest {
     private val test = exam("08:30-09:10")
     private val exams = ExamTable("考试", listOf(test), setOf("a"))
 
+    @Test fun courseSyncChecksOnlySelectedRowsAndUpdatesAgainstLinkedExams() {
+        val row = ImportedLesson("实验", null, LessonSlot(monday, 1, 1, null, Campus.FUTURE_CITY))
+        val plan = ImportPreview(table, false, listOf(row), emptyList(),
+            listOf(ImportConflict(row, row, true)), emptyList(), listOf(course),
+            revisions = listOf(Revision(course, draft, emptyList())))
+        assertTrue(importExamConflicts(plan, false, SyncChoice(), listOf(exams)).isEmpty())
+        assertEquals(1, importExamConflicts(plan, true, SyncChoice(), listOf(exams)).size)
+        assertEquals(1, importExamConflicts(plan, false, SyncChoice(updates = setOf("c")), listOf(exams)).size)
+        assertTrue(importExamConflicts(plan, true, SyncChoice(), listOf(exams.copy(targets = emptySet()))).isEmpty())
+    }
+
+    @Test fun batchExamsCheckFinalRowsAndOnlyLoadEachWeekOnce() = runTest {
+        val changed = exams.copy(rows = listOf(exam("08:50-09:10"), exam("09:00-10:00", "新课")))
+        var calls = 0
+        val clashes = batchExamConflicts(changed, listOf(exams), listOf(table)) { _, week ->
+            calls++
+            WeekSchedule(term, week, monday, table.campus, listOf(lesson))
+        }
+        assertEquals(1, calls)
+        assertEquals(3, clashes.size)
+        assertTrue(batchExamConflicts(changed, listOf(changed), listOf(table)) { _, _ -> error("unchanged") }.isEmpty())
+        val independent = changed.copy(targets = emptySet())
+        assertEquals(1, batchExamConflicts(independent, emptyList(), emptyList()) { _, _ -> error("independent") }.size)
+        assertEquals(2, batchExamConflicts(changed, listOf(independent), listOf(table)) { _, week ->
+            WeekSchedule(term, week, monday, table.campus, listOf(lesson))
+        }.size)
+    }
+
+    @Test fun largeScheduleKeepsCancellationsAcrossTwentyWeeks() {
+        val semester = term.copy(weekCount = 20)
+        val courses = List(200) { index ->
+            val regular = course.copy(id = "c$index", details = course.details.copy(
+                meetings = listOf(meeting.copy(weeks = (1..20).toSet()))))
+            val original = regular.regularLessons(semester, index % 20 + 1).single()
+            regular.copy(changes = listOf(LessonChange(original.occurrenceId, index % 20 + 1, null)))
+        }
+        for (number in 1..20) {
+            val rows = courses.expand(semester, number)
+            assertEquals(190, rows.size)
+            assertEquals(190, rows.map { it.occurrenceId }.toSet().size)
+        }
+    }
+
+    @Test fun highVolumeExamChecksScaleByWeek() = runTest {
+        val rows = (0 until 1000).map { n ->
+            val day = monday.plusDays(n / 20L)
+            val hour = n % 20
+            Exam(mapOf("kcmc" to "科目$n", "kssj" to "%s(%02d:00-%02d:30)".format(java.util.Locale.ROOT, day, hour, hour)))
+        }
+        val many = exams.copy(rows = rows)
+        var calls = 0
+        val conflicts = batchExamConflicts(many, emptyList(), listOf(table)) { _, week ->
+            calls++
+            WeekSchedule(term, week, monday.plusWeeks(week - 1L), table.campus, emptyList())
+        }
+        assertEquals(8, calls)
+        assertTrue(conflicts.isEmpty())
+    }
+
     @Test fun checksActualTimesAcrossCampusesAndOnlyMatchingWeeks() {
         val conflicts = courseConflicts(table, listOf(course), listOf(exams), CourseEdit.Add(draft))
         assertEquals(2, conflicts.size)

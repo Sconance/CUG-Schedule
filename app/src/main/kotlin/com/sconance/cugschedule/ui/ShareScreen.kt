@@ -45,11 +45,12 @@ internal fun ShareScreen(table: Timetable, week: WeekSchedule, exams: List<Exam>
     var message by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var pending by rememberSaveable { mutableStateOf<String?>(null) }
+    val weekTitle = if (week.week < 1) "第0周 · 未开学" else "第${week.week}周"
     val full = !image && semester
     val mime = if (image) "image/png" else "text/calendar"
     val directory = remember { File(context.cacheDir, "schedule-share") }
     val name = table.name.replace(Regex("[^a-zA-Z0-9一-龥_-]"), "_").take(50) +
-        (if (full) "_全学期" else "_第${week.week}周") + if (image) ".png" else ".ics"
+        (if (full) "_全学期" else "_$weekTitle") + if (image) ".png" else ".ics"
     val result by key(image, full, teachers, rooms, tests, week, exams) {
         produceState<Result<ExportFile>?>(null) {
             message = ""
@@ -103,9 +104,9 @@ internal fun ShareScreen(table: Timetable, week: WeekSchedule, exams: List<Exam>
             }
             if (!image) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FilterChip(semester, { semester = true }, { Text("整个学期") })
-                FilterChip(!semester, { semester = false }, { Text("第${week.week}周") })
+                FilterChip(!semester, { semester = false }, { Text(weekTitle) })
             }
-            Text(if (full) "${week.term.startsOn} 至 ${week.term.endsOn}" else "第${week.week}周 · ${week.monday} 至 ${week.monday.plusDays(6)}")
+            Text(if (full) "${week.term.startsOn} 至 ${week.term.endsOn}" else "$weekTitle · ${week.monday} 至 ${week.monday.plusDays(6)}")
             Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(rooms, { rooms = it }); Text("教室")
                 Checkbox(teachers, { teachers = it }); Text("教师")

@@ -1,7 +1,7 @@
 package com.sconance.cugschedule.ui
 
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
 import com.sconance.cugschedule.BuildConfig
 import com.sconance.cugschedule.R
@@ -59,10 +60,6 @@ internal fun UpdateHost(
                 result.isFailure -> "版本检查失败，请稍后重试"
                 next == null -> "暂无新版本"
                 else -> "当前已是最新版本"
-            } + when {
-                state.semester != previous -> " · 开学日期已更新"
-                configResult.isFailure -> " · 沿用本地学期配置"
-                else -> ""
             }
         }
         state.manual = false
@@ -92,7 +89,7 @@ internal fun UpdateHost(
                     Button({
                         state.upgrade = null
                         val url = PROJECT_URL + "/releases/tag/" + release.tag
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
                             .onFailure { state.message = "无法打开浏览器" }
                     }) { Text("前往更新") }
                 },
@@ -108,7 +105,8 @@ internal fun AboutPage(close: () -> Unit) {
     var license by remember { mutableStateOf(false) }
     BackHandler { if (license) license = false else close() }
     if (license) {
-        val text = remember { context.resources.openRawResource(R.raw.mit_license).bufferedReader().use { it.readText() } }
+        val resources = LocalResources.current
+        val text = remember(resources) { resources.openRawResource(R.raw.mit_license).bufferedReader().use { it.readText() } }
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
             PageTitle("MIT License", { license = false })
             Text(text, Modifier.verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodyMedium)
@@ -123,23 +121,18 @@ internal fun AboutPage(close: () -> Unit) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 MarkIcon(Mark.Calendar)
                 Text("CUG 课程表", style = MaterialTheme.typography.headlineSmall)
-                Text("为中国地质大学（武汉）同学设计", style = MaterialTheme.typography.bodyMedium)
-                Text("Sconance", style = MaterialTheme.typography.labelMedium)
             }
         }
-        HubRow("版本 " + BuildConfig.VERSION_NAME, "点击检查应用与学期配置更新",
+        HubRow("版本 " + BuildConfig.VERSION_NAME, "点击检查更新",
             state::checkNow, !state.manual, Mark.Update)
         FormSection("本版更新")
-        Text("Beta 1 支持双校区作息、教务同步、考试管理和课表分享。可自定义课程颜色、背景与排版。")
-        FormSection("学期配置")
-        Text("默认开学日期  " + state.semester.start + "  ·  配置 " + state.semester.revision)
-        Text("新建课表时可以修改，已有课表不受影响。", style = MaterialTheme.typography.bodySmall)
+        Text("Beta 2 新增统一的调课记录和导入冲突检查。支持跨学期浏览、复制课表配色，在课程管理中直接调色。")
         FormSection("数据与隐私")
-        Text("课程和考试保存在本机。教务登录由学校网页处理。检查更新时从 GitHub 获取版本与学期配置。",
+        Text("课程和考试保存在本机。教务登录由学校网页处理。检查更新时会访问 GitHub。",
             style = MaterialTheme.typography.bodyMedium)
-        HubRow("开源许可", "MIT License · © 2026 Sconance", { license = true })
-        HubRow("项目主页", "GitHub · Sconance/CUG-Schedule", {
-            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PROJECT_URL))) }
+        HubRow("开源许可", "MIT License", { license = true })
+        HubRow("项目主页", "GitHub · CUG-Schedule", {
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, PROJECT_URL.toUri())) }
                 .onFailure { state.message = "无法打开浏览器" }
         }, mark = Mark.Share)
     }

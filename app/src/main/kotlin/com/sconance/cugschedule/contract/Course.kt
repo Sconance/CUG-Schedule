@@ -52,6 +52,7 @@ data class Course(val id: String, val details: CourseDraft, val changes: List<Le
                   val originalInfo: CourseInfo? = null)
 
 sealed interface CourseEdit {
+    @ConsistentCopyVisibility
     data class Confirmed internal constructor(val edit: CourseEdit) : CourseEdit
     sealed interface Adjust : CourseEdit {
         val id: String

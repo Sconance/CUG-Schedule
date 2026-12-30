@@ -1,6 +1,7 @@
 package com.sconance.cugschedule.ui
 
 import android.graphics.*
+import androidx.core.graphics.createBitmap
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -23,7 +24,7 @@ internal fun writePoster(out: OutputStream, name: String, week: WeekSchedule,
     val step = minOf(248f, 4100f / (last - first))
     val top = 386f
     val height = (top + (last - first) * step + 138).toInt()
-    val bitmap = Bitmap.createBitmap(2160, height, Bitmap.Config.ARGB_8888)
+    val bitmap = createBitmap(2160, height)
     try {
         val canvas = Canvas(bitmap)
         canvas.drawColor(0xfff2f5fb.toInt())
@@ -50,7 +51,7 @@ internal fun writePoster(out: OutputStream, name: String, week: WeekSchedule,
         box(56f, 52f, 12f, 131f, accent, 6f)
         text(name, 98f, 114f, 70f, navy, true, 1460)
         text("$monday   —   ${monday.plusDays(6)}", 99f, 178f, 36f, grey)
-        text("第 ${week.week} 周", 1690f, 112f, 60f, accent, true, 420)
+        text(if (week.week < 1) "第0周 · 未开学" else "第 ${week.week} 周", 1690f, 112f, 60f, accent, true, 420)
         text("${events.size - exams} 次课  ·  $exams 场考试", 1690f, 178f, 32f, grey, width = 435)
         val col = 279f
         fun y(time: LocalTime) = top + (time.minuteOfDay() - first * 60) * step / 60

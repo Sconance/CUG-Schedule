@@ -2,6 +2,8 @@
 
 [数据模型](../app/src/main/kotlin/com/sconance/cugschedule/contract/Course.kt) · [测试用例](../app/src/test/kotlin/com/sconance/cugschedule/CourseTest.kt)
 
+在「课程管理」中点击课程查看详情，点击右侧「配色」可单独调整颜色。同一课表内按去除首尾空格后的课程名称分组，教师、教室和教学班不影响配色。
+
 ## 表单结构
 
 顶部填写必填的课程名称和可选的授课老师。下方至少保留一组排课，每组独立选择星期、开始节、结束节、周次和教室。点击「添加上课时间」新增一组，移除一组后按整课保存。教室可以留空。空白老师或教室保存为 null。

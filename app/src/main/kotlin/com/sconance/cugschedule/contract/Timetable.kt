@@ -20,6 +20,8 @@ data class TimetableCatalog(
 interface CatalogSettings {
     fun read(): TimetableCatalog?
     fun save(catalog: TimetableCatalog)
+    suspend fun copyDisplay(from: String, to: String, courseIds: Map<String, String>) {}
+    suspend fun cleanDeletedTables(catalog: TimetableCatalog, deletedId: String? = null) {}
 }
 
 sealed interface TableEdit {

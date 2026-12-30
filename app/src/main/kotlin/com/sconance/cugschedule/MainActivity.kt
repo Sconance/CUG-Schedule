@@ -1,5 +1,6 @@
 package com.sconance.cugschedule
 
+import androidx.core.content.edit
 import android.os.Bundle
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -70,7 +71,7 @@ class MainActivity : ComponentActivity() {
             val state by model.state.collectAsStateWithLifecycle()
             LaunchedEffect(state.activeTableId) {
                 state.activeTableId?.let { id ->
-                    getSharedPreferences("general", MODE_PRIVATE).edit().putString("lastTable", id).apply()
+                    getSharedPreferences("general", MODE_PRIVATE).edit { putString("lastTable", id) }
                 }
             }
             CugTheme { UpdateHost { ImportHost(state, model::dispatch, model::weekForConflictCheck) } }

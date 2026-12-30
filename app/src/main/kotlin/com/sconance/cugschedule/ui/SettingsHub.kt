@@ -1,5 +1,6 @@
 package com.sconance.cugschedule.ui
 
+import androidx.core.content.edit
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -14,7 +15,7 @@ import com.sconance.cugschedule.presentation.*
 
 @Composable
 internal fun SettingsHub(state: ScheduleUiState, close: () -> Unit, tables: () -> Unit,
-                         imports: () -> Unit, share: () -> Unit) {
+                         imports: () -> Unit, semester: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("general", 0) }
     var campus by remember { mutableStateOf(prefs.preferredCampus()) }
@@ -26,54 +27,63 @@ internal fun SettingsHub(state: ScheduleUiState, close: () -> Unit, tables: () -
         return
     }
     val table = state.catalog.tables.find { it.id == state.activeTableId }
-    val week = (state.content as? WeekContent.Ready)?.schedule
+    val style = remember { context.getSharedPreferences("appearance", 0) }
+    var theme by remember { mutableStateOf(style.themeMode()) }
     val default = state.catalog.tables.find { it.id == state.catalog.defaultId }
     BackHandler { if (appearance) appearance = false else close() }
     if (appearance && table != null) {
         val displayPrefs = remember(table.id) { context.getSharedPreferences("display-${table.id}", 0) }
-        DisplaySettings(displayPrefs.options(), week?.courses.orEmpty(), { appearance = false }) {
+        DisplaySettings(displayPrefs.options(), { appearance = false }) {
             it.save(displayPrefs); appearance = false
         }
     }
     Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PageTitle("设置", close)
-        FormSection("全局默认")
+        FormSection("全局设置")
         Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("默认校区与作息", style = MaterialTheme.typography.titleMedium)
                 CampusPair(campus, campus) {
                     campus = it
-                    prefs.edit().putString("defaultCampus", it.name).apply()
+                    prefs.edit { putString("defaultCampus", it.name) }
                 }
                 Text("用于新建课表。已有课表和跨校区课程不变。",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        FormSection("课表与启动")
-        HubRow("课表管理", default?.let { "默认：${it.name}" } ?: "尚未设置默认课表", tables, mark = Mark.Calendar)
         Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("启动时恢复上次选择", style = MaterialTheme.typography.titleSmall)
                     Text(if (last) "打开最近查看的课表" else "打开默认课表", style = MaterialTheme.typography.bodySmall)
                 }
-                Switch(last, { last = it; prefs.edit().putBoolean("restoreLast", it).apply() })
+                Switch(last, { last = it; prefs.edit { putBoolean("restoreLast", it) } })
             }
         }
         Spacer(Modifier.height(6.dp))
-        FormSection("外观")
-        HubRow("主题与课表显示", table?.name ?: "请先新建课表", { appearance = true }, table != null, mark = Mark.Palette)
-        if (table == null) {
-            GlassStylePicker(LocalGlass.current) { glass ->
-                context.getSharedPreferences("appearance", 0).edit().putBoolean("glass", glass).apply()
+        FormSection("课表管理")
+        HubRow("管理全部课表", default?.let { "默认：${it.name}" } ?: "尚未设置默认课表", tables, mark = Mark.Calendar)
+        HubRow("当前学期设置", table?.let { "${it.name} · 共 ${it.term.weekCount} 周" } ?: "请先新建课表",
+            semester, table != null, Mark.Calendar)
+        FormSection("全局外观")
+        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassStylePicker(LocalGlass.current) { glass -> style.edit { putBoolean("glass", glass) } }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ThemeMode.entries.forEach { mode ->
+                        FilterChip(theme == mode, { theme = mode; style.edit { putString("mode", mode.name) } }, { Text(mode.label) })
+                    }
+                }
             }
         }
-        Spacer(Modifier.height(6.dp))
-        FormSection("数据与分享")
+        FormSection("当前课表")
+        HubRow("课表显示设置", table?.name ?: "请先新建课表", { appearance = true }, table != null, mark = Mark.Palette)
+        FormSection("数据管理")
         HubRow("导入与同步", "教务课表、考试、ICS 日历", imports, mark = Mark.Import)
-        HubRow("分享课表", "高清图片、ICS 日历", share, week != null, mark = Mark.Share)
+        ClearCacheRow()
         Spacer(Modifier.height(6.dp))
+        FormSection("其他")
         HubRow("关于", "版本、更新记录与开源许可", { about = true })
     }
 }

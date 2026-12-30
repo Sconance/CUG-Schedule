@@ -30,7 +30,7 @@ internal fun FormPageDialog(
 ) {
     if (sheet) {
         ModalBottomSheet(onDismissRequest = onDismissRequest,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)),
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = .97f)) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -105,4 +105,9 @@ internal fun FormSection(title: String) {
         Spacer(Modifier.width(4.dp).height(15.dp).background(MaterialTheme.colorScheme.primary, MaterialTheme.shapes.small))
         Text(title, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleSmall)
     }
+}
+
+@Composable
+internal fun ExitConfirmation(show: Boolean, hide: () -> Unit, close: () -> Unit) {
+    if (show) DiscardChanges(hide) { hide(); close() }
 }

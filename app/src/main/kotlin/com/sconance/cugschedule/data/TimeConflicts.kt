@@ -81,3 +81,57 @@ internal suspend fun examConflicts(
     }
     return result
 }
+
+internal suspend fun batchExamConflicts(
+    changed: ExamTable, entries: List<ExamTable>, tables: List<Timetable>,
+    load: suspend (String, Int) -> WeekSchedule
+): List<TimeConflict> {
+    val previous = entries.find { it.id == changed.id }
+    val retained = previous?.rows.orEmpty().toHashSet()
+    val fresh = changed.rows.filterNot { it in retained }.mapNotNull { it.event() }
+    val result = mutableListOf<TimeConflict>()
+    val days = changed.rows.filter { it in retained }.mapNotNull { it.event() }
+        .groupByTo(mutableMapOf()) { it.date }
+    for (event in fresh) {
+        val others = days.getOrPut(event.date) { mutableListOf() }
+        for (other in others) if (event.overlaps(other)) result += TimeConflict(changed.name, event, other)
+        others.add(event)
+    }
+    for (table in tables.filter { it.id in changed.targets }) {
+        val candidates = if (table.id in previous?.targets.orEmpty()) fresh else days.values.flatten()
+        val linked = entries.filterNot { it.id == changed.id }.linked(table.id).mapNotNull { it.event() }.groupBy { it.date }
+        for ((week, events) in candidates.groupBy { table.term.weekOn(it.date) }) {
+            val lessons = week?.let { load(table.term.id, it).lessons }.orEmpty().groupBy { it.date }
+            for (event in events) {
+                val occupied = lessons[event.date].orEmpty().map { it.event(table) } + linked[event.date].orEmpty()
+                for (other in occupied) if (event.overlaps(other)) result += TimeConflict(table.name, event, other)
+            }
+        }
+    }
+    return result.distinct().sortedBy { it.proposed.date }
+}
+
+internal fun importExamConflicts(plan: ImportPreview, include: Boolean, choice: SyncChoice,
+                                 entries: List<ExamTable>): List<TimeConflict> {
+    val table = plan.table
+    val days = entries.linked(table.id).mapNotNull { it.event() }.groupBy { it.date }
+    if (days.isEmpty()) return emptyList()
+    val result = mutableListOf<TimeConflict>()
+    fun check(event: EventTime) {
+        for (other in days[event.date].orEmpty()) {
+            if (event.overlaps(other)) result += TimeConflict(table.name, event, other)
+        }
+    }
+    for (row in plan.selected(include)) {
+        if (row.slot.date !in days) continue
+        val slot = row.slot
+        check(Lesson("", "", row.name, slot.date, slot.firstPeriod, slot.lastPeriod, slot.room,
+            row.teacher, slot.campus).event(table))
+    }
+    val weeks = days.keys.mapNotNull(table.term::weekOn).distinct()
+    for (revision in plan.revisions.filter { it.before.id in choice.updates }) {
+        val updated = revision.before.copy(details = revision.after)
+        for (week in weeks) updated.lessons(table.term, week).forEach { check(it.event(table)) }
+    }
+    return result.distinct().sortedBy { it.proposed.date }
+}

@@ -22,28 +22,47 @@ import java.time.LocalTime
 
 @Composable
 internal fun ExamEditor(active: Timetable?, entries: List<ExamTable>, current: ExamTable?,
-                        original: Exam?, close: () -> Unit, save: (ExamTable, Exam) -> Unit) {
+                        original: Exam?, close: () -> Unit, linked: Timetable?, save: (ExamTable, Exam) -> Unit) {
     val context = LocalContext.current
     val parsed = original?.timed()
-    val start = active?.term?.startDate ?: LocalDate.now()
-    val year = if (start.monthValue >= 8) start.year else start.year - 1
     var create by remember { mutableStateOf(current == null) }
     var title by remember { mutableStateOf(active?.let { "${it.name} · 考试" } ?: "我的考试") }
     val target = current.takeUnless { create }
+    val source = if (create) active else linked
+    val knownDate = remember(target) { target?.rows?.firstNotNullOfOrNull { it.timed()?.date } }
+    val start = source?.term?.startsOn ?: knownDate ?: LocalDate.now()
+    val year = if (start.monthValue >= 8) start.year else start.year - 1
     val semester = target?.rows?.firstOrNull()?.fields
     var fields by remember {
         mutableStateOf(original?.fields ?: examFields.keys.associateWith {
             when (it) {
                 "xnmc" -> semester?.get(it) ?: "$year-${year+1}"
                 "xqmmc" -> semester?.get(it) ?: if (start.monthValue >= 8) "1" else "2"
-                "cdxqmc" -> active?.let { it.campus.label() + "校区" }.orEmpty()
+                "cdxqmc" -> source?.let { it.campus.label() + "校区" }.orEmpty()
                 else -> ""
             }
         })
     }
     var date by remember { mutableStateOf(parsed?.date ?: runCatching {
         LocalDate.parse(original?.time.orEmpty().take(10))
-    }.getOrNull() ?: active?.let { LocalDate.now().coerceIn(it.term.startsOn, it.term.endsOn) } ?: LocalDate.now()) }
+    }.getOrNull() ?: source?.let { LocalDate.now().coerceIn(it.term.startsOn, it.term.endsOn) } ?: knownDate ?: LocalDate.now()) }
+    fun chooseDestination(newTable: Boolean) {
+        if (create == newTable) return
+        val next = if (newTable) active else linked
+        val reference = if (newTable) null else current?.rows?.firstOrNull()
+        val today = LocalDate.now()
+        val fallback = if (newTable) today else current?.rows?.firstNotNullOfOrNull { it.timed()?.date } ?: today
+        val first = next?.term?.startsOn ?: fallback
+        val nextYear = if (first.monthValue >= 8) first.year else first.year - 1
+        val defaults = mutableMapOf("xnmc" to (reference?.fields?.get("xnmc") ?: "$nextYear-${nextYear+1}"),
+            "xqmmc" to (reference?.fields?.get("xqmmc") ?: if (first.monthValue >= 8) "1" else "2"))
+        if (fields["cdxqmc"] == source?.let { it.campus.label() + "校区" }.orEmpty())
+            defaults["cdxqmc"] = next?.let { it.campus.label() + "校区" }.orEmpty()
+        if (date == (source?.let { today.coerceIn(it.term.startsOn, it.term.endsOn) } ?: knownDate ?: today))
+            date = next?.let { today.coerceIn(it.term.startsOn, it.term.endsOn) } ?: fallback
+        fields = fields + defaults
+        create = newTable
+    }
     var from by remember { mutableStateOf(parsed?.start ?: LocalTime.of(9, 0)) }
     var to by remember { mutableStateOf(parsed?.end ?: LocalTime.of(11, 0)) }
     var keep by remember { mutableStateOf(original != null && parsed == null) }
@@ -72,9 +91,9 @@ internal fun ExamEditor(active: Timetable?, entries: List<ExamTable>, current: E
             FormSection("考试信息")
             if (current != null && original == null) {
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(!create, { create = false }, { Text("当前考试表") })
+                    FilterChip(!create, { chooseDestination(false) }, { Text("当前考试表") })
                     Spacer(Modifier.width(8.dp))
-                    FilterChip(create, { create = true }, { Text("新建考试表") })
+                    FilterChip(create, { chooseDestination(true) }, { Text("新建考试表") })
                 }
             }
             if (target == null) {
@@ -109,7 +128,7 @@ internal fun ExamEditor(active: Timetable?, entries: List<ExamTable>, current: E
                     OutlinedButton({ pick(to) { to = it } }, Modifier.weight(1f)) { Text("结束 $to") }
                 }
                 if (from >= to) Text("结束时间需晚于开始时间", color = MaterialTheme.colorScheme.error)
-                if (active != null && active.term.weekOn(date) == null) Text("日期超出当前课表的学期，仍可在考试安排查看。")
+                if (source != null && source.term.weekOn(date) == null) Text("日期超出关联课表的学期，仍可在考试安排查看。")
             }
             HorizontalDivider()
             FormSection("考试地点")

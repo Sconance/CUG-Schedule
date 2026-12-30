@@ -71,7 +71,7 @@ internal fun PageTitle(title: String, back: () -> Unit, enabled: Boolean = true,
 
 internal enum class Mark(val tint: Long) {
     Calendar(0xFF376DE0), Palette(0xFF7756D3), Import(0xFF008A76),
-    Share(0xFF267AAE), Info(0xFF526187), Update(0xFFC36A24), Exam(0xFFD45177), File(0xFF087E96)
+    Share(0xFF267AAE), Info(0xFF526187), Update(0xFFC36A24), Exam(0xFFD45177), File(0xFF087E96), Clear(0xFF447D84)
 }
 
 @Composable
@@ -96,6 +96,10 @@ internal fun MarkIcon(mark: Mark) {
             }
             Mark.Palette -> { drawCircle(Color.White, 9*u, style = outline); dot(9,9); dot(16,11); dot(10,16) }
             Mark.Share -> { dot(5,12); dot(18,5); dot(18,19); line(5,12,18,5); line(5,12,18,19) }
+            Mark.Clear -> {
+                line(4,6,20,6); line(9,3,15,3); line(6,6,7,21); line(18,6,17,21)
+                line(7,21,17,21); line(10,10,10,17); line(14,10,14,17)
+            }
             Mark.Info -> { drawCircle(Color.White, 9*u, style = outline); line(12,8,12,8); line(12,12,12,16) }
             Mark.Import, Mark.Update -> {
                 val up = mark == Mark.Update

@@ -1,5 +1,6 @@
 package com.sconance.cugschedule.data
 
+import androidx.core.content.edit
 import android.content.Context
 import com.sconance.cugschedule.contract.Timetable
 import com.sconance.cugschedule.importer.*
@@ -26,6 +27,24 @@ internal fun List<ExamTable>.forWeek(tableId: String, monday: LocalDate) =
 internal class ExamBook(private val context: Context) {
     private val prefs = context.getSharedPreferences("exam-lists-v1", 0)
 
+    // Modify only the link array. Preserve manually edited rows and unknown fields verbatim.
+    internal fun unlinkDeleted(deleted: (String) -> Boolean) {
+        val records = prefs.all
+        prefs.edit {
+            for ((key, raw) in records) {
+                if (!key.startsWith("list:") || raw !is String) continue
+                val record = runCatching { JSONObject(raw) }.getOrNull() ?: continue
+                val targets = record.optJSONArray("targets") ?: continue
+                val kept = JSONArray()
+                for (index in 0 until targets.length()) {
+                    val id = targets.opt(index)
+                    if (id !is String || !deleted(id)) kept.put(id)
+                }
+                if (kept.length() != targets.length()) putString(key, record.put("targets", kept).toString())
+            }
+        }
+    }
+
     fun read(tables: List<Timetable>): List<ExamTable> {
         for (table in tables) {
             val key = "migrated:${table.id}"
@@ -33,7 +52,7 @@ internal class ExamBook(private val context: Context) {
             val legacy = context.getSharedPreferences("exams-${table.id}", 0).getString("data", null) ?: continue
             val rows = parseExams(legacy)
             val entry = ExamTable("${table.name} · 考试", rows, setOf(table.id))
-            prefs.edit().putString("list:${entry.id}", encode(entry)).putBoolean(key, true).apply()
+            prefs.edit { putString("list:${entry.id}", encode(entry)).putBoolean(key, true) }
         }
         return prefs.all.filterKeys { it.startsWith("list:") }.map { (key, raw) ->
             val obj = JSONObject(raw as String)
@@ -57,10 +76,10 @@ internal class ExamBook(private val context: Context) {
 
     fun save(entry: ExamTable) {
         require(entry.name.isNotBlank())
-        prefs.edit().putString("list:${entry.id}", encode(entry)).apply()
+        prefs.edit { putString("list:${entry.id}", encode(entry)) }
     }
 
-    fun remove(id: String) = prefs.edit().remove("list:$id").apply()
+    fun remove(id: String) = prefs.edit { remove("list:$id") }
 }
 
 

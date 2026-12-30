@@ -31,7 +31,7 @@ internal fun DateButton(date: LocalDate, select: (LocalDate) -> Unit) {
 internal fun TableSettings(state: ScheduleUiState, table: Timetable,
                            close: () -> Unit, openTable: () -> Unit,
                            copyTable: () -> Unit, deleteTable: () -> Unit,
-                           saved: Boolean, save: (TableEdit.Configure) -> Unit) {
+                           saved: Boolean, semesterOnly: Boolean = false, save: (TableEdit.Configure) -> Unit) {
     val t = table.term
     var name by rememberSaveable { mutableStateOf(table.name) }
     var start by rememberSaveable { mutableStateOf(t.startDate) }
@@ -60,18 +60,20 @@ internal fun TableSettings(state: ScheduleUiState, table: Timetable,
         confirmButton = { TextButton(close) { Text("放弃修改") } },
         dismissButton = { TextButton({ discard = false }) { Text("继续编辑") } })
     Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().imePadding().padding(18.dp)) {
-        PageTitle("课表详情", ::requestClose, !saving) {
-            TextButton(openTable, enabled = !saving && !dirty) { Text("打开课表") }
+        PageTitle(if (semesterOnly) "当前学期设置" else "课表详情", ::requestClose, !saving) {
+            if (!semesterOnly) TextButton(openTable, enabled = !saving && !dirty) { Text("打开课表") }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("基本信息", style = MaterialTheme.typography.titleMedium)
-            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("课表名称") }, singleLine = true)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(makeDefault, { makeDefault = it }, enabled = !default && !saving)
-                Text(if (default) "当前默认课表" else "设为启动默认课表")
+            if (!semesterOnly) {
+                Text("基本信息", style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("课表名称") }, singleLine = true)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(makeDefault, { makeDefault = it }, enabled = !default && !saving)
+                    Text(if (default) "当前默认课表" else "设为启动默认课表")
+                }
+                HorizontalDivider()
             }
-            HorizontalDivider()
             Text("学期与教学周", style = MaterialTheme.typography.titleMedium)
             DateButton(start) { start = it; manual = false; calibrationEdited = true }
             OutlinedTextField(count, { count = it.filter(Char::isDigit).take(3) }, Modifier.fillMaxWidth(),
@@ -89,22 +91,24 @@ internal fun TableSettings(state: ScheduleUiState, table: Timetable,
                     ?: if (state.today < term.startsOn) "尚未开学" else "学期已结束",
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else Text("请填写有效名称和周数", color = MaterialTheme.colorScheme.error)
-            HorizontalDivider()
-            Text("校区与作息", style = MaterialTheme.typography.titleMedium)
-            CampusPair(campus, defaultCampus()) { campus = it }
-            val periods = campus.scheduleOn(state.today).periods
-            Text(if (campus == Campus.FUTURE_CITY) "全年固定作息" else "每年自 5 月 1 日、10 月 1 日起调整作息时间")
-            Text("今日作息 · 共 ${periods.size} 节")
-            var expand by remember { mutableStateOf(false) }
-            TextButton({ expand = !expand }) { Text(if (expand) "收起节次时间" else "查看完整节次时间") }
-            if (expand) periods.forEach { p -> Text("第 ${p.number} 节   ${p.start}–${p.end}") }
-            Text("常规课程跟随教学周，调课、补课和考试保留实际日期。", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            HorizontalDivider()
-            Text("课表操作", style = MaterialTheme.typography.titleMedium)
-            if (dirty) Text("先保存当前设置，再复制或打开课表。", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedButton(copyTable, Modifier.fillMaxWidth(), enabled = !saving && !dirty) { Text("复制课表") }
-            TextButton(deleteTable, Modifier.fillMaxWidth(), enabled = !saving && !dirty) {
-                Text("删除课表", color = MaterialTheme.colorScheme.error)
+            if (!semesterOnly) {
+                HorizontalDivider()
+                Text("校区与作息", style = MaterialTheme.typography.titleMedium)
+                CampusPair(campus, defaultCampus()) { campus = it }
+                val periods = campus.scheduleOn(state.today).periods
+                Text(if (campus == Campus.FUTURE_CITY) "全年固定作息" else "每年自 5 月 1 日、10 月 1 日起调整作息时间")
+                Text("今日作息 · 共 ${periods.size} 节")
+                var expand by remember { mutableStateOf(false) }
+                TextButton({ expand = !expand }) { Text(if (expand) "收起节次时间" else "查看完整节次时间") }
+                if (expand) periods.forEach { p -> Text("第 ${p.number} 节   ${p.start}–${p.end}") }
+                Text("常规课程跟随教学周，调课、补课和考试保留实际日期。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                HorizontalDivider()
+                Text("课表操作", style = MaterialTheme.typography.titleMedium)
+                if (dirty) Text("先保存当前设置，再复制或打开课表。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(copyTable, Modifier.fillMaxWidth(), enabled = !saving && !dirty) { Text("复制课表") }
+                TextButton(deleteTable, Modifier.fillMaxWidth(), enabled = !saving && !dirty) {
+                    Text("删除课表", color = MaterialTheme.colorScheme.error)
+                }
             }
         }
         (state.tableResult as? TableResult.Failed)?.let {

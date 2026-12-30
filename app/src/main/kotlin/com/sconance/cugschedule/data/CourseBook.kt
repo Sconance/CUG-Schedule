@@ -61,12 +61,13 @@ internal fun MutableList<Course>.edit(edit: CourseEdit, term: Term, campus: Camp
 }
 
 internal fun List<Course>.expand(term: Term, week: Int): List<Lesson> {
+    if (week !in 1..term.weekCount) return emptyList()
     return flatMap { it.lessons(term, week) }
         .sortedWith(compareBy(Lesson::date, Lesson::firstPeriod, Lesson::lastPeriod))
 }
 
 internal fun WeekSchedule.forPage(number: Int): WeekSchedule {
-    require(number in 1..term.weekCount)
+    require(number in term.browsingWeeks)
     if (number == week) return this
     return WeekSchedule(term, number, term.firstMonday.plusWeeks(number - 1L), campus,
         courses.expand(term, number), courses)

@@ -54,7 +54,7 @@ class GlassLayoutTest {
             }
             val summary = labels.take(30).joinToString()
             assertTrue(summary, "今日" in labels)
-            assertTrue(summary, labels.any { "09/28–10/04" in it })
+            assertTrue(summary, labels.any { "第4周" in it } && labels.none { "09/28–10/04" in it })
             assertTrue(summary, labels.any { "启用冬季作息" in it })
         }
     }

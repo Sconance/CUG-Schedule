@@ -76,7 +76,7 @@ class TermTest {
         vm.dispatch(ScheduleAction.UpdateTerm(repo.term.startDate, 4))
         advanceUntilIdle()
         assertNull(vm.state.value.currentWeek)
-        assertEquals(4, vm.state.value.week)
+        assertEquals(10, vm.state.value.week)
         vm.dispatch(ScheduleAction.UpdateTerm(start, 2))
         advanceUntilIdle()
         assertNull(repo.term.calibratedMonday)

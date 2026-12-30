@@ -1,5 +1,6 @@
 package com.sconance.cugschedule.data
 
+import androidx.core.content.edit
 import android.content.Context
 import com.sconance.cugschedule.contract.Term
 import com.sconance.cugschedule.contract.TermSettings
@@ -22,11 +23,11 @@ class LocalTermSettings(context: Context) : TermSettings {
 
     override fun save(term: Term) {
         val key = term.id
-        prefs.edit().apply {
+        prefs.edit {
             putLong("$key.start", term.startDate.toEpochDay())
             putInt("$key.count", term.weekCount)
             if (term.calibratedMonday == null) remove("$key.anchor")
             else putLong("$key.anchor", term.calibratedMonday.toEpochDay())
-        }.apply()
+        }
     }
 }

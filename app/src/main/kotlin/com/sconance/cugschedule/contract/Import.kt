@@ -42,10 +42,11 @@ class ImportPreview internal constructor(
         conflicts.flatMap { if (it.otherIsExisting) listOf(it.incoming) else listOf(it.incoming, it.other) }.toSet()
     }
 
-    fun selected(includeConflicts: Boolean = false) =
-        if (includeConflicts) lessons else lessons.filterNot { it in conflicting }
-
-    fun courses(includeConflicts: Boolean = false) = selected(includeConflicts).asDrafts(table.term, table.campus)
+    private val safe by lazy { lessons.filterNot { it in conflicting } }
+    private val allDrafts by lazy { lessons.asDrafts(table.term, table.campus) }
+    private val safeDrafts by lazy { if (conflicting.isEmpty()) allDrafts else safe.asDrafts(table.term, table.campus) }
+    fun selected(includeConflicts: Boolean = false) = if (includeConflicts) lessons else safe
+    fun courses(includeConflicts: Boolean = false) = if (includeConflicts) allDrafts else safeDrafts
 }
 
 internal fun CourseInfo.compatible(other: CourseInfo): Boolean =

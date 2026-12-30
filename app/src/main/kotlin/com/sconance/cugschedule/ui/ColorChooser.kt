@@ -25,9 +25,11 @@ internal fun ColorChooser(title: String, initial: Int, close: () -> Unit, apply:
     var saturation by remember(initial) { mutableFloatStateOf(hsv[1]) }
     var brightness by remember(initial) { mutableFloatStateOf(hsv[2]) }
     val color = Color.hsv(hue, saturation, brightness)
-    FormPageDialog(onDismissRequest = close, title = { Text(title) },
+    var discard by remember { mutableStateOf(false) }
+    val cancel = { if (color.toArgb() != initial) discard = true else close() }
+    FormPageDialog(onDismissRequest = cancel, title = { Text(title) },
         confirmButton = { Button({ apply(color.toArgb()) }) { Text("确定") } },
-        dismissButton = { TextButton({ apply(null) }) { Text("恢复默认") }; TextButton(close) { Text("取消") } },
+        dismissButton = { TextButton({ apply(null) }) { Text("恢复默认") }; TextButton(cancel) { Text("取消") } },
         text = {
             Column(Modifier.fillMaxSize()) {
                 Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = color) {
@@ -64,12 +66,13 @@ internal fun ColorChooser(title: String, initial: Int, close: () -> Unit, apply:
                     }
                     FormSection("微调")
                     Text("色相  " + hue.roundToInt() + "°")
-                    Slider(hue, { hue = it }, valueRange = 0f..360f)
+                    ValueSlider(hue, 0f..360f) { hue = it }
                     Text("饱和度  " + (saturation * 100).roundToInt() + "%")
-                    Slider(saturation, { saturation = it })
+                    ValueSlider(saturation) { saturation = it }
                     Text("亮度  " + (brightness * 100).roundToInt() + "%")
-                    Slider(brightness, { brightness = it })
+                    ValueSlider(brightness) { brightness = it }
                 }
             }
         })
+    ExitConfirmation(discard, { discard = false }, close)
 }

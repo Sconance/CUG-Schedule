@@ -23,8 +23,12 @@ import com.sconance.cugschedule.presentation.ScheduleAction
 import com.sconance.cugschedule.presentation.ScheduleUiState
 import java.time.LocalDate
 import com.sconance.cugschedule.data.ExamBook
+import com.sconance.cugschedule.data.ExamTable
 import com.sconance.cugschedule.data.indexByMonday
 import com.sconance.cugschedule.data.courseConflicts
+import com.sconance.cugschedule.data.importExamConflicts
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.sconance.cugschedule.presentation.WeekContent
 
 @Composable
@@ -35,13 +39,21 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
     val context = LocalContext.current.applicationContext
     val book = remember { ExamBook(context) }
     var revision by remember { mutableIntStateOf(0) }
-    val lists = remember(state.catalog, revision) { runCatching { book.read(state.catalog.tables) } }
+    var loaded by remember { mutableStateOf<Result<List<ExamTable>>?>(null) }
+    LaunchedEffect(state.catalog, revision) {
+        loaded = withContext(Dispatchers.IO) { runCatching { book.read(state.catalog.tables) } }
+    }
+    val lists = loaded ?: run {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        return
+    }
     var manage by rememberSaveable { mutableStateOf(false) }
     var initialDetail by rememberSaveable { mutableStateOf<String?>(null) }
     var initialExam by remember { mutableStateOf<Exam?>(null) }
     var tablesFromSettings by rememberSaveable { mutableStateOf(false) }
     var hubFromSettings by rememberSaveable { mutableStateOf(false) }
-    var shareFromSettings by rememberSaveable { mutableStateOf(false) }
+    var semester by rememberSaveable { mutableStateOf(false) }
+    var addingExam by remember { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
     var hub by rememberSaveable { mutableStateOf(false) }
     var examImport by rememberSaveable { mutableStateOf(false) }
@@ -55,6 +67,14 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
         send(ScheduleAction.ClearTableResult)
         initialDetail = detail; tablesFromSettings = fromSettings; manage = true; settings = false
     }
+    if (semester && active != null) {
+        fun finishSemester() { send(ScheduleAction.ClearTableResult); semester = false }
+        LaunchedEffect(state.tableResult) { if (state.tableResult is TableResult.Saved) finishSemester() }
+        TableSettings(state, active, ::finishSemester, {}, {}, {}, false, semesterOnly = true) {
+            send(ScheduleAction.EditTable(it))
+        }
+        return
+    }
     if (manage) {
         PageMotion(Modifier.fillMaxSize()) { TableManager(state, send, initialDetail) { opened ->
             manage = false; initialDetail = null; settings = tablesFromSettings && !opened; tablesFromSettings = false
@@ -63,19 +83,25 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
     }
     if (exams) {
         if (lists.isFailure) {
-            AlertDialog(onDismissRequest = { exams = false; examImport = false }, title = { Text("考试表读取失败，原数据已保留") },
-                confirmButton = { TextButton({ revision++; exams = false; examImport = false }) { Text("返回") } })
+            AlertDialog(onDismissRequest = { exams = false; addingExam = false; examImport = false }, title = { Text("考试表读取失败，原数据已保留") },
+                confirmButton = { TextButton({ revision++; exams = false; addingExam = false; examImport = false }) { Text("返回") } })
         } else key(active?.id) {
             ExamScreen(active, state.catalog.tables, lists.getOrThrow(), loadWeek,
-                { book.save(it); revision++ }, { book.remove(it); revision++ }, initialImport = examImport, initialExam = initialExam) {
-                exams = false; examImport = false; initialExam = null
+                { updated ->
+                    book.save(updated)
+                    loaded = Result.success((lists.getOrThrow().filterNot { it.id == updated.id } + updated).sortedBy { it.name })
+                }, { id ->
+                    book.remove(id)
+                    loaded = Result.success(lists.getOrThrow().filterNot { it.id == id })
+                }, initialImport = examImport, initialExam = initialExam, initialAdd = addingExam) {
+                exams = false; addingExam = false; examImport = false; initialExam = null
             }
         }
         return
     }
     if (settings) {
         PageMotion(Modifier.fillMaxSize()) { SettingsHub(state, { settings = false }, { openTables(fromSettings = true) },
-            { settings = false; hubFromSettings = true; hub = true }, { settings = false; shareFromSettings = true; sharing = true }) }
+            { settings = false; hubFromSettings = true; hub = true }, { send(ScheduleAction.ClearTableResult); semester = true }) }
         return
     }
     val forms = rememberSaveableStateHolder()
@@ -97,7 +123,15 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
             }
             BackHandler { back() }
             when (result) {
-                is ImportState.Preview -> PreviewScreen(result.plan, back, send) { close(); hub = false; hubFromSettings = false }
+                is ImportState.Preview -> {
+                    val check = rememberConflictCheck()
+                    PreviewScreen(result.plan, back, { action ->
+                        check.run({ importExamConflicts(result.plan, action.includeConflicts, action.choice, lists.getOrThrow()) }) {
+                            send(action)
+                        }
+                    }) { close(); hub = false; hubFromSettings = false }
+                    ConflictDialog(check)
+                }
                 else -> Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     when (result) {
@@ -124,7 +158,6 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
         }
         browser -> CugBrowser(close) { source = it; browser = false }
         source != null -> {
-            BackHandler { close() }
             forms.SaveableStateProvider("target") {
                 TargetScreen(state, close, source is CugSource) { target ->
                     source?.let { send(ScheduleAction.PreviewImport(it, target)) }
@@ -140,7 +173,7 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
                 val linked = remember(lists, active.id) {
                     lists.getOrNull()?.filter { active.id in it.targets }?.flatMap { it.rows }?.distinct()
                 }
-                PageMotion(Modifier.fillMaxSize()) { ShareScreen(active, ready, linked) { sharing = false; settings = shareFromSettings; shareFromSettings = false } }
+                PageMotion(Modifier.fillMaxSize()) { ShareScreen(active, ready, linked) { sharing = false } }
                 return
             }
             fun dispatch(action: ScheduleAction) {
@@ -166,11 +199,12 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
                     hasLinkedExams = byMonday.isNotEmpty(),
                     quickImport = { hubFromSettings = false; hub = true },
                     quickTables = { openTables() },
+                    editSemester = { send(ScheduleAction.ClearTableResult); semester = true },
+                    addExam = { addingExam = true; exams = true },
                     quickSettings = { settings = true }) { dismiss ->
                     Column {
                         DropdownMenuItem({ Text("导入与同步") }, { dismiss(); hub = true })
                         DropdownMenuItem({ Text("分享课表") }, { dismiss(); sharing = true }, enabled = ready != null)
-                        DropdownMenuItem({ Text("课表管理") }, { dismiss(); openTables() })
                     }
                 }
             }
@@ -193,7 +227,14 @@ private fun TargetScreen(state: ScheduleUiState, close: () -> Unit, school: Bool
     val start = runCatching { LocalDate.parse(date) }.getOrNull()
     val weeks = count.toIntOrNull()
     Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().imePadding().padding(16.dp)) {
-        PageTitle("选择目标课表", close)
+        var discard by remember { mutableStateOf(false) }
+        val cancel = {
+            if (name.isNotBlank() || userDate != null || count != (state.term?.weekCount ?: 20).toString() ||
+                campus != preferred || id != state.activeTableId) discard = true else close()
+        }
+        BackHandler { cancel() }
+        ExitConfirmation(discard, { discard = false }, close)
+        PageTitle("选择目标课表", cancel)
         Text("选择已有课表会先比对课程，也可新建课表。",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp),
@@ -204,7 +245,7 @@ private fun TargetScreen(state: ScheduleUiState, close: () -> Unit, school: Bool
                         MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.padding(14.dp)) {
                         Text((if (id == table.id) "✓ " else "") + table.name, style = MaterialTheme.typography.titleMedium)
-                        Text("${table.campus.label()} · ${table.term.startDate} · ${table.term.weekCount} 周")
+                        Text("${table.campus.label()} · ${table.term.startsOn} · ${table.term.weekCount} 周")
                     }
                 }
             }
@@ -243,20 +284,24 @@ private fun ImportedLesson.label() =
         info.summary().let { if (it.isBlank()) "" else "\n$it" }
 
 @Composable
-private fun PreviewScreen(plan: ImportPreview, back: () -> Unit, send: (ScheduleAction) -> Unit, done: () -> Unit) {
+private fun PreviewScreen(plan: ImportPreview, back: () -> Unit, send: (ScheduleAction.ConfirmImport) -> Unit, done: () -> Unit) {
     var include by remember(plan) { mutableStateOf(false) }
     var choice by remember(plan) { mutableStateOf(SyncChoice()) }
     val flagged = remember(plan) { plan.revisions.filter { it.conflicts.isNotEmpty() }.map { it.before.id }.toSet() }
-    val additions = remember(plan) { plan.courses(true).size }
+    val additions = plan.lessons.size
     val conflicts = remember(plan) {
-        flagged.size + plan.conflicting.distinctBy { it.name to it.teacher }.size
+        flagged.size + plan.conflicting.size
     }
     val count = remember(plan, include) { plan.selected(include).size }
+    var discard by remember { mutableStateOf(false) }
+    val cancel = { if (choice != SyncChoice() || include) discard = true else back() }
+    BackHandler { cancel() }
+    ExitConfirmation(discard, { discard = false }, back)
     Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().padding(16.dp)) {
-        PageTitle("核对导入内容", back)
+        PageTitle("核对导入内容", cancel)
         Text(plan.table.name + " · " + plan.table.campus.label(), style = MaterialTheme.typography.titleLarge)
-        Text("待新增 $additions 门 · 可更新 ${plan.revisions.size} 门 · 可删除 ${plan.missing.size} 门")
-        Text("冲突 $conflicts 门 · 重复跳过 ${plan.duplicates.size} 次")
+        Text("待新增 $additions 次课 · 可更新 ${plan.revisions.size} 门 · 可删除 ${plan.missing.size} 门")
+        Text("冲突 ${plan.conflicting.size} 次课 · 更新冲突 ${flagged.size} 门 · 重复跳过 ${plan.duplicates.size} 次")
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(plan.warnings) { Text(it, color = MaterialTheme.colorScheme.error) }
             items(plan.revisions) { change ->
@@ -302,7 +347,7 @@ private fun PreviewScreen(plan: ImportPreview, back: () -> Unit, send: (Schedule
                 include = it
                 if (!it) choice = choice.copy(updates = choice.updates - flagged)
             })
-            Text("允许冲突课程并存，更新仍需勾选")
+            Text("保留冲突课次，更新仍需勾选")
         }
         Text("将新增 $count 次课 · 更新 ${choice.updates.size} 门 · 删除 ${choice.removals.size} 门 · 关联 ${choice.links.size} 门")
         val noChanges = additions == 0 && plan.revisions.isEmpty() && plan.missing.isEmpty() && plan.linkable.isEmpty()

@@ -29,7 +29,14 @@ class DemoScheduleRepository(
 
     val term: Term get() = data.tables.first { it.id == data.defaultId }.term
     override fun catalog() = data
-    override suspend fun listTerms() = data.tables.map { it.term }
+    private var cleaned = false
+    override suspend fun listTerms() = writes.withLock {
+        if (!cleaned) {
+            catalogSettings?.cleanDeletedTables(data)
+            cleaned = true
+        }
+        data.tables.map { it.term }
+    }
 
     private fun publish(next: TimetableCatalog) {
         catalogSettings?.save(next)
@@ -172,7 +179,12 @@ class DemoScheduleRepository(
                     val original = requireNotNull(source)
                     Timetable(requireNotNull(name), original.term.copy(id = id, timetableId = id), original.campus)
                 }
-                val courses = source?.let { courseStore.read(it.term).map(::copyCourse) }.orEmpty()
+                val originals = source?.let { courseStore.read(it.term) }.orEmpty()
+                val courses = originals.map(::copyCourse)
+                if (source != null) {
+                    val ids = originals.zip(courses) { old, new -> old.id to new.id }.toMap()
+                    catalogSettings?.copyDisplay(source.id, id, ids)
+                }
                 courseStore.replace(table.term, courses)
                 publish(TimetableCatalog(tables + table, data.defaultId ?: id))
                 return TableResult.Saved(id)
@@ -186,6 +198,7 @@ class DemoScheduleRepository(
                 val fallback = if (data.defaultId == edit.id) remaining.firstOrNull()?.id else data.defaultId
                 courseStore.remove(requireNotNull(source).term)
                 publish(TimetableCatalog(remaining, fallback))
+                catalogSettings?.cleanDeletedTables(data, edit.id)
             }
         }
         return TableResult.Saved(requireNotNull(sourceId))
@@ -193,14 +206,14 @@ class DemoScheduleRepository(
 
     override fun projectWeek(snapshot: WeekSchedule, week: Int): WeekSchedule? {
         val table = data.tables.find { it.term == snapshot.term } ?: return null
-        if (table.campus != snapshot.campus || week !in 1..snapshot.term.weekCount) return null
+        if (table.campus != snapshot.campus || week !in snapshot.term.browsingWeeks) return null
         return snapshot.forPage(week)
     }
 
     override suspend fun loadWeek(termId: String, week: Int): WeekSchedule {
         val table = data.tables.first { it.term.id == termId }
         val term = table.term
-        require(week in 1..term.weekCount)
+        require(week in term.browsingWeeks)
         val monday = term.firstMonday.plusWeeks(week.toLong() - 1)
         val courses = courseStore.read(term)
         return WeekSchedule(term, week, monday, table.campus, courses.expand(term, week), courses)

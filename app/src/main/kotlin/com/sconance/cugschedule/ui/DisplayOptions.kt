@@ -1,5 +1,6 @@
 package com.sconance.cugschedule.ui
 
+import androidx.core.content.edit
 import android.content.SharedPreferences
 import com.sconance.cugschedule.contract.*
 
@@ -22,16 +23,17 @@ internal data class DisplayOptions(
     val fitScreen: Boolean = true
 ) {
     fun save(prefs: SharedPreferences) {
-        val edit = prefs.edit().clear().putInt("font", font).putInt("height", height)
-            .putBoolean("weekends", weekends).putBoolean("inactive", inactive)
-            .putBoolean("teacher", teacher).putBoolean("room", room).putBoolean("time", time)
-            .putString("photo", photo).putBoolean("showExams", showExams)
-            .putInt("photoOpacity", photoOpacity).putInt("cardRadius", cardRadius)
-            .putBoolean("softCards", softCards).putBoolean("showAxisTime", showAxisTime)
-            .putBoolean("fitScreen", fitScreen)
-        background?.let { edit.putInt("background", it) }
-        colors.forEach { (id, color) -> edit.putInt("course:$id", color) }
-        edit.apply()
+        prefs.edit {
+            clear().putInt("font", font).putInt("height", height)
+                .putBoolean("weekends", weekends).putBoolean("inactive", inactive)
+                .putBoolean("teacher", teacher).putBoolean("room", room).putBoolean("time", time)
+                .putString("photo", photo).putBoolean("showExams", showExams)
+                .putInt("photoOpacity", photoOpacity).putInt("cardRadius", cardRadius)
+                .putBoolean("softCards", softCards).putBoolean("showAxisTime", showAxisTime)
+                .putBoolean("fitScreen", fitScreen)
+            background?.let { putInt("background", it) }
+            colors.forEach { (id, color) -> putInt("course:$id", color) }
+        }
     }
 }
 
@@ -52,6 +54,7 @@ internal fun DisplayOptions.label(lesson: Lesson, name: String = lesson.name) = 
 
 // These placeholders are for rendering only. They never enter the schedule or conflict checks.
 internal fun WeekSchedule.placeholders(): List<Lesson> {
+    if (week !in 1..term.weekCount) return emptyList()
     val blocked = lessons + weekChanges.mapNotNull { it.original }.filter { it.date in days }
     return courses.flatMap { course ->
         course.details.meetings.mapNotNull { m ->
@@ -69,3 +72,9 @@ internal fun WeekSchedule.placeholders(): List<Lesson> {
 }
 
 internal fun DisplayOptions.dates(week: WeekSchedule) = week.days.keys.take(if (weekends) 7 else 5)
+
+internal fun DisplayOptions.withCourseColor(courses: List<Course>, course: Course, rgb: Int?): DisplayOptions {
+    val name = course.details.name.trim()
+    val ids = courses.filter { it.details.name.trim() == name }.map { it.id }
+    return copy(colors = if (rgb == null) colors - ids.toSet() else colors + ids.associateWith { rgb })
+}

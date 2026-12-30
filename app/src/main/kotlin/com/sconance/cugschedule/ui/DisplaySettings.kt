@@ -4,13 +4,12 @@ package com.sconance.cugschedule.ui
 
 import android.content.Intent
 import android.graphics.BitmapFactory
-import android.net.Uri
+import androidx.core.net.toUri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.*
@@ -22,7 +21,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.sconance.cugschedule.contract.Course
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -34,7 +32,7 @@ internal fun Wallpaper(uri: String, opacity: Float) {
         value = null
         value = withContext(Dispatchers.IO) {
             runCatching {
-                fun stream() = context.contentResolver.openInputStream(Uri.parse(uri))
+                fun stream() = context.contentResolver.openInputStream(uri.toUri())
                 val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 stream()?.use { BitmapFactory.decodeStream(it, null, opts) }
                 require(opts.outWidth > 0 && opts.outHeight > 0)
@@ -51,16 +49,13 @@ internal fun Wallpaper(uri: String, opacity: Float) {
 }
 
 @Composable
-internal fun DisplaySettings(initial: DisplayOptions, courses: List<Course>,
+internal fun DisplaySettings(initial: DisplayOptions,
                              close: () -> Unit, save: (DisplayOptions) -> Unit) {
     var draft by remember { mutableStateOf(initial) }
-    val previewColors = remember(courses, draft.colors) { draft.resolved(courses) }
-    val groups = remember(courses) { courses.groupBy { it.details.name.trim() }.toSortedMap() }
-    var picker by remember { mutableStateOf<String?>(null) }
+    var picker by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    val appearance = remember(context) { context.getSharedPreferences("appearance", 0) }
-    var theme by remember { mutableStateOf(appearance.themeMode()) }
-    var glass by remember { mutableStateOf(appearance.getBoolean("glass", false)) }
+    var discard by remember { mutableStateOf(false) }
+    val cancel = { if (draft != initial) discard = true else close() }
     var advanced by remember { mutableStateOf(false) }
     val photo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) runCatching {
@@ -68,24 +63,17 @@ internal fun DisplaySettings(initial: DisplayOptions, courses: List<Course>,
             draft = draft.copy(photo = uri.toString(), background = null)
         }.onFailure { Toast.makeText(context, "无法保留图片访问权限，请换一张图片", Toast.LENGTH_SHORT).show() }
     }
-    FormPageDialog(onDismissRequest = close, title = { Text("课表显示设置") },
+    FormPageDialog(onDismissRequest = cancel, title = { Text("课表显示设置") },
         confirmButton = { Button({
-            appearance.edit().putString("mode", theme.name).putBoolean("glass", glass).apply()
             save(draft)
         }) { Text("保存") } },
         dismissButton = {
             FlowRow(horizontalArrangement = Arrangement.End) {
-                TextButton({ draft = DisplayOptions(); theme = ThemeMode.SYSTEM; glass = false }) { Text("恢复默认") }
-                TextButton(close) { Text("取消") }
+                TextButton({ draft = DisplayOptions(colors = draft.colors) }) { Text("恢复默认") }
+                TextButton(cancel) { Text("取消") }
             }
         }, text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FormSection("界面风格")
-                GlassStylePicker(glass) { glass = it }
-                FormSection("外观主题")
-                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ThemeMode.entries.forEach { mode -> FilterChip(theme == mode, { theme = mode }, { Text(mode.label) }) }
-                }
                 FormSection("排版密度")
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(Triple("紧凑", 11, 60), Triple("标准", 12, 76), Triple("舒展", 14, 100)).forEach { (label, font, height) ->
@@ -114,14 +102,13 @@ internal fun DisplaySettings(initial: DisplayOptions, courses: List<Course>,
                 HorizontalDivider()
                 FormSection("背景")
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton({ picker = "" }) { Text("选色") }
+                    TextButton({ picker = true }) { Text("选色") }
                     TextButton({ photo.launch(arrayOf("image/*")) }) { Text("相册") }
                     TextButton({ draft = draft.copy(photo = null, background = null) }) { Text("默认") }
                 }
                 if (draft.photo != null) {
                     Text("图片透明度 ${draft.photoOpacity}%")
-                    Slider(draft.photoOpacity.toFloat(), { draft = draft.copy(photoOpacity = it.roundToInt()) },
-                        valueRange = 10f..80f, steps = 13)
+                    SettingSlider(draft.photoOpacity, 10f..80f, 13) { draft = draft.copy(photoOpacity = it) }
                 }
                 draft.background?.let { Box(Modifier.fillMaxWidth().height(24.dp).background(Color(it))) }
                 HorizontalDivider(Modifier.padding(top = 12.dp))
@@ -129,46 +116,23 @@ internal fun DisplaySettings(initial: DisplayOptions, courses: List<Course>,
                     Text(if (advanced) "收起高级设置" else "展开高级设置")
                 }
                 if (advanced) {
-                Text("课程字号  ${draft.font} sp", fontSize = draft.font.sp)
-                Slider(draft.font.toFloat(), { draft = draft.copy(font = it.roundToInt()) },
-                    valueRange = 9f..20f, steps = 10)
-                Text("每节高度  ${draft.height} dp")
-                Slider(draft.height.toFloat(), { draft = draft.copy(height = it.roundToInt()) },
-                    valueRange = 48f..140f, steps = 22)
+                    Text("课程字号  ${draft.font} sp", fontSize = draft.font.sp)
+                    SettingSlider(draft.font, 9f..20f, 10) { draft = draft.copy(font = it) }
+                    Text("每节高度  ${draft.height} dp")
+                    SettingSlider(draft.height, 48f..140f, 22) { draft = draft.copy(height = it) }
                     Text("课程圆角 ${draft.cardRadius} dp")
-                    Slider(draft.cardRadius.toFloat(), { draft = draft.copy(cardRadius = it.roundToInt()) },
-                        valueRange = 2f..18f, steps = 7)
+                    SettingSlider(draft.cardRadius, 2f..18f, 7) { draft = draft.copy(cardRadius = it) }
                     Toggle("柔和课程色", draft.softCards) { draft = draft.copy(softCards = it) }
                     Toggle("显示非本周课程", draft.inactive) { draft = draft.copy(inactive = it) }
                     Toggle("显示左侧时间", draft.showAxisTime) { draft = draft.copy(showAxisTime = it) }
                 }
-                HorizontalDivider()
-                FormSection("课程颜色")
-                Text("同名课程共用一种颜色，教师和上课地点可以不同。", style = MaterialTheme.typography.bodySmall)
-                groups.forEach { (name, group) ->
-                    val course = group.first()
-                    Row(Modifier.fillMaxWidth().clickable { picker = course.id }.padding(vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(22.dp).background(previewColors.color(course.id, course.details.name), CircleShape))
-                        Spacer(Modifier.width(12.dp))
-                        Text(name, Modifier.weight(1f))
-                        Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
             }
         })
-    picker?.let { id ->
-        val course = courses.find { it.id == id }
-        val current = if (course == null) draft.background ?: 0xFFD5E3F4.toInt()
-            else previewColors.color(id, course.details.name).toArgb()
-        ColorChooser(course?.details?.name ?: "背景颜色", current, { picker = null }) { rgb ->
-            draft = if (course == null) draft.copy(background = rgb, photo = null)
-            else {
-                val ids = groups.getValue(course.details.name.trim()).map { it.id }
-                draft.copy(colors = if (rgb == null) draft.colors - ids.toSet()
-                    else draft.colors + ids.associateWith { rgb })
-            }
-            picker = null
+    ExitConfirmation(discard, { discard = false }, close)
+    if (picker) {
+        ColorChooser("背景颜色", draft.background ?: 0xFFD5E3F4.toInt(), { picker = false }) { rgb ->
+            draft = draft.copy(background = rgb, photo = null)
+            picker = false
         }
     }
 }
@@ -179,4 +143,21 @@ private fun Toggle(label: String, value: Boolean, change: (Boolean) -> Unit) {
         Text(label, Modifier.weight(1f).padding(end = 12.dp))
         Switch(value, null)
     }
+}
+
+@Composable
+private fun SettingSlider(value: Int, range: ClosedFloatingPointRange<Float>, steps: Int, update: (Int) -> Unit) {
+    ValueSlider(value.toFloat(), range, steps) { update(it.roundToInt()) }
+}
+
+@Composable
+internal fun ValueSlider(value: Float, range: ClosedFloatingPointRange<Float> = 0f..1f, steps: Int = 0,
+                         update: (Float) -> Unit) {
+    val state = rememberSliderState(value, steps, range)
+    // Presets and reset can change the value without a drag.
+    LaunchedEffect(value) { state.value = value }
+    Slider(state, onValueChange = {
+        state.value = it
+        update(it)
+    })
 }

@@ -40,6 +40,8 @@ data class ScheduleUiState(
     val content: WeekContent = WeekContent.Loading,
     val today: LocalDate = LocalDate.now(),
     val followingToday: Boolean = true,
+    val pickedDate: LocalDate? = null,
+    val revealWeekend: Boolean = false,
     val courseResult: CourseResult? = null,
     val catalog: TimetableCatalog = TimetableCatalog(),
     val tableResult: TableResult? = null,
@@ -57,6 +59,7 @@ sealed interface ScheduleAction {
     data class EditTable(val edit: TableEdit) : ScheduleAction
     data object ClearTableResult : ScheduleAction
     data class SelectTerm(val id: String) : ScheduleAction
+    data class PickDate(val date: LocalDate) : ScheduleAction
     data class SelectWeek(val week: Int) : ScheduleAction
     data class SelectCampus(val campus: Campus) : ScheduleAction
     data class UpdateTerm(val startDate: LocalDate, val weekCount: Int) : ScheduleAction
@@ -154,9 +157,13 @@ class ScheduleViewModel(
                 val term = old.terms.find { it.id == action.id } ?: return
                 load(old.copy(term = term, followingToday = true, courseResult = null))
             }
+            is ScheduleAction.PickDate -> {
+                val week = (old.content as? WeekContent.Ready)?.schedule ?: return
+                if (action.date in week.days) current.value = old.copy(pickedDate = action.date)
+            }
             is ScheduleAction.SelectWeek -> {
                 val term = old.term ?: return
-                if (action.week in 1..term.weekCount && (action.week != old.week || old.content !is WeekContent.Ready)) {
+                if (action.week in term.browsingWeeks && (action.week != old.week || old.content !is WeekContent.Ready)) {
                     showWeek(old.copy(week = action.week, followingToday = false))
                 }
             }
@@ -186,7 +193,7 @@ class ScheduleViewModel(
             }
             ScheduleAction.GoToToday -> {
                 val date = dateNow()
-                showWeek(old.copy(followingToday = true, today = date, week = old.term?.displayWeek(date) ?: old.week))
+                showWeek(old.copy(followingToday = true, pickedDate = null, revealWeekend = true, today = date, week = old.term?.displayWeek(date) ?: old.week))
             }
             ScheduleAction.Retry -> load(old)
         }
@@ -239,7 +246,7 @@ class ScheduleViewModel(
         val old = current.value
         val today = dateNow()
         if (today == old.today) return
-        val next = old.copy(today = today)
+        val next = old.copy(today = today, revealWeekend = false)
         if (old.followingToday && old.term != null && old.term.displayWeek(today) != old.week) {
             load(next)
         } else current.value = next
@@ -252,7 +259,9 @@ class ScheduleViewModel(
         else current.value = next.copy(content = WeekContent.Ready(page))
     }
 
-    private fun load(selection: ScheduleUiState) {
+    private fun load(requested: ScheduleUiState) {
+        val selection = if (requested.activeTableId == current.value.activeTableId) requested
+            else requested.copy(pickedDate = null, revealWeekend = false)
         request?.cancel()
         val target = if (selection.followingToday) selection.term?.displayWeek(selection.today) else null
         current.value = selection.copy(content = WeekContent.Loading, week = target ?: selection.week)

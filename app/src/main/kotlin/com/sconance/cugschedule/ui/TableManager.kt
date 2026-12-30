@@ -57,24 +57,23 @@ internal fun TableManager(state: ScheduleUiState, send: (ScheduleAction) -> Unit
         PageTitle("课表管理", { close(false) }, !busy) {
             FilledTonalButton({ choose(Operation.CREATE) }, enabled = !busy) { Text("＋ 新建") }
         }
-        Text("点击课表查看或修改完整设置。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("点课表切换，点编辑修改设置。", color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (state.catalog.tables.isEmpty()) Text("暂无课表，请新建或从教务导入。")
         state.catalog.tables.forEach { table ->
             val selected = table.id == state.activeTableId
             val default = table.id == state.catalog.defaultId
-            Card(onClick = { send(ScheduleAction.ClearTableResult); detailId = table.id; saved = false },
+            Card(onClick = { send(ScheduleAction.SelectTable(table.id)); close(true) },
                 modifier = Modifier.fillMaxWidth(), enabled = !busy,
                 colors = CardDefaults.cardColors(containerColor = if (selected)
                     MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(table.name, style = MaterialTheme.typography.titleLarge)
-                    Text(listOf(table.campus.label(), "${table.term.weekCount} 周", if (default) "默认" else "",
-                        if (selected) "当前" else "").filter { it.isNotBlank() }.joinToString(" · "))
-                    Text("${table.term.startsOn} – ${table.term.endsOn}", style = MaterialTheme.typography.bodySmall)
-                    Row {
-                        TextButton({ send(ScheduleAction.SelectTable(table.id)); close(true) }) { Text("打开") }
-                        TextButton({ detailId = table.id; saved = false }) { Text("详情与设置 ›") }
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text((if (selected) "✓ " else "") + table.name, style = MaterialTheme.typography.titleLarge)
+                        Text(listOf(table.campus.label(), "${table.term.weekCount} 周", if (default) "默认" else "",
+                            if (selected) "当前" else "").filter { it.isNotBlank() }.joinToString(" · "))
+                        Text("${table.term.startsOn} – ${table.term.endsOn}", style = MaterialTheme.typography.bodySmall)
                     }
+                    TextButton({ send(ScheduleAction.ClearTableResult); detailId = table.id; saved = false }, enabled = !busy) { Text("编辑") }
                 }
             }
         }
@@ -87,11 +86,18 @@ internal fun TableManager(state: ScheduleUiState, send: (ScheduleAction) -> Unit
         var weeks by remember(action) { mutableStateOf((state.term?.weekCount ?: 20).toString()) }
         val preferred = defaultCampus()
         var campus by remember(action) { mutableStateOf(preferred) }
-        FormPageDialog(onDismissRequest = { choose(null) }, title = { Text(action.label) }, fullPage = action == Operation.CREATE, text = {
+        val initial = remember(action, old?.id) { listOf(name, weeks, campus) }
+        var discard by remember { mutableStateOf(false) }
+        val cancel = {
+            if (!busy) {
+                if (userDate != null || initial != listOf(name, weeks, campus)) discard = true else choose(null)
+            }
+        }
+        FormPageDialog(onDismissRequest = cancel, title = { Text(action.label) }, fullPage = action == Operation.CREATE, text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (action == Operation.DELETE) Text("确认删除「${old?.name}」及全部课程和调课记录？此操作无法撤销。独立考试表仍会保留。")
+                if (action == Operation.DELETE) Text("确认删除「${old?.name}」及其课程、调课记录和显示设置？考试表将解除关联并保留。此操作无法撤销。")
                 else OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("课表名称") }, singleLine = true)
-                if (action == Operation.COPY) Text("复制学期、校区、课程和调课记录。显示偏好和考试关联独立设置。")
+                if (action == Operation.COPY) Text("复制学期、校区、课程、调课记录和显示设置。副本可独立修改，考试表需另行关联。")
                 if (action == Operation.CREATE) {
                     DateButton(date) { userDate = it }
                     OutlinedTextField(weeks, { weeks = it.filter(Char::isDigit).take(3) }, Modifier.fillMaxWidth(), label = { Text("总周数") }, singleLine = true)
@@ -114,6 +120,7 @@ internal fun TableManager(state: ScheduleUiState, send: (ScheduleAction) -> Unit
                 (action != Operation.CREATE || (weeks.toIntOrNull() ?: 0) > 0)) {
                 Text(if (action == Operation.DELETE) "确认删除" else "保存")
             }
-        }, dismissButton = { TextButton({ choose(null) }, enabled = !busy) { Text("取消") } })
+        }, dismissButton = { TextButton(cancel, enabled = !busy) { Text("取消") } })
+        ExitConfirmation(discard, { discard = false }) { choose(null) }
     }
 }

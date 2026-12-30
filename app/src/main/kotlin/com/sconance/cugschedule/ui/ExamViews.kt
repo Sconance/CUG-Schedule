@@ -80,9 +80,11 @@ private fun widthOf(id: String, compact: Boolean) = if (compact) when (id) {
 @Composable
 internal fun ExamColumnFilter(initial: Set<String>, close: () -> Unit, save: (Set<String>) -> Unit) {
     var selected by remember { mutableStateOf(initial) }
-    FormPageDialog(onDismissRequest = close, title = { Text("选择显示字段") },
+    var discard by remember { mutableStateOf(false) }
+    val cancel = { if (selected != initial) discard = true else close() }
+    FormPageDialog(onDismissRequest = cancel, title = { Text("选择显示字段") },
         confirmButton = { Button({ save(selected) }, modifier = Modifier.widthIn(min = 112.dp).heightIn(min = 48.dp), enabled = selected.isNotEmpty()) { Text("应用筛选") } },
-        dismissButton = { TextButton(close) { Text("取消") } },
+        dismissButton = { TextButton(cancel) { Text("取消") } },
         text = {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("只影响列表显示，完整考试信息仍可点开查看。", style = MaterialTheme.typography.bodyMedium)
@@ -105,6 +107,7 @@ internal fun ExamColumnFilter(initial: Set<String>, close: () -> Unit, save: (Se
                 }
             }
         })
+    ExitConfirmation(discard, { discard = false }, close)
 }
 
 @Composable
@@ -220,7 +223,11 @@ internal fun ExamWeek(rows: List<Exam>, showRows: () -> Unit, inspect: (List<Exa
                       term: Term? = null) {
     val today = LocalDate.now()
     val groups = remember(rows) { examWeeks(rows) }
-    val range = remember(rows, term, today) { examWeekRange(rows, term, today) }
+    val range = remember(rows, term, today) {
+        val base = examWeekRange(rows, term, today)
+        val anchor = today.with(DayOfWeek.MONDAY)
+        ExamWeekRange(minOf(base.first, anchor.minusWeeks(52000)), maxOf(base.last, anchor.plusWeeks(52000)))
+    }
     var mondayText by rememberSaveable(range.first.toString(), range.last.toString()) {
         mutableStateOf(range.firstUseful(today, groups.keys).toString())
     }

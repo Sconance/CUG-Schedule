@@ -1,5 +1,6 @@
 package com.sconance.cugschedule.data
 
+import androidx.core.content.edit
 import android.content.Context
 import com.sconance.cugschedule.contract.Campus
 import com.sconance.cugschedule.contract.CampusSettings
@@ -14,6 +15,6 @@ class LocalCampusSettings(context: Context) : CampusSettings {
     }
 
     override fun save(timetableId: String, campus: Campus) {
-        prefs.edit().putString(timetableId, campus.name).apply()
+        prefs.edit { putString(timetableId, campus.name) }
     }
 }

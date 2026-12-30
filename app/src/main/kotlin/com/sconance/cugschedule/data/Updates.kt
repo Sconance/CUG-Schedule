@@ -1,5 +1,6 @@
 package com.sconance.cugschedule.data
 
+import androidx.core.content.edit
 import android.content.SharedPreferences
 import org.json.JSONObject
 import org.json.JSONArray
@@ -105,7 +106,7 @@ internal fun SharedPreferences.acceptSemester(raw: String): SemesterDefault {
     synchronized(prefs) {
         val current = prefs.semesterDefault()
         if (current.revision >= next.revision) return current
-        prefs.edit().putString("semester", raw).apply()
+        prefs.edit { putString("semester", raw) }
         return next
     }
 }

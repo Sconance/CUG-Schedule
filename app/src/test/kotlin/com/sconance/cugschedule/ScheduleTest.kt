@@ -37,12 +37,56 @@ class ScheduleTest {
         assertEquals(WeekContent.NoTerms, model.state.value.content)
     }
 
+    @Test fun naturalWeeksKeepTeachingBoundariesAndFollowToday() = runTest {
+        val term = demo.term
+        var today = term.firstMonday.minusDays(1)
+        val model = ScheduleViewModel(demo) { today }
+        advanceUntilIdle()
+        fun page() = (model.state.value.content as WeekContent.Ready).schedule
+        assertEquals(0, page().week)
+        assertTrue(today in page().days)
+        assertNull(model.state.value.currentWeek)
+        assertTrue(page().lessons.isEmpty())
+        assertEquals(-1, term.displayWeek(today.minusWeeks(1)))
+        model.dispatch(ScheduleAction.SelectWeek(1))
+        assertTrue(page().lessons.isNotEmpty())
+        model.dispatch(ScheduleAction.SelectWeek(term.weekCount + 1))
+        assertEquals(term.endsOn.plusDays(1), page().monday)
+        assertTrue(page().lessons.isEmpty())
+        assertEquals(demo.loadWeek(term.id, term.weekCount + 1), page())
+        today = term.endsOn.plusDays(8)
+        model.dispatch(ScheduleAction.GoToToday)
+        assertEquals(term.weekCount + 2, page().week)
+        assertTrue(today in page().days)
+        assertNull(term.weekOn(today))
+    }
+
+    @Test fun pickedDateSurvivesPageChangesUntilTodayOrSwitchingTables() = runTest {
+        val model = ScheduleViewModel(demo) { demo.term.firstMonday }
+        advanceUntilIdle()
+        val selected = demo.term.firstMonday.plusDays(3)
+        model.dispatch(ScheduleAction.PickDate(selected))
+        model.dispatch(ScheduleAction.SelectWeek(2))
+        model.dispatch(ScheduleAction.Retry)
+        advanceUntilIdle()
+        assertEquals(selected, model.state.value.pickedDate)
+        model.dispatch(ScheduleAction.SelectWeek(1))
+        assertEquals(selected, model.state.value.pickedDate)
+        model.dispatch(ScheduleAction.GoToToday)
+        assertNull(model.state.value.pickedDate)
+        model.dispatch(ScheduleAction.PickDate(selected))
+        model.dispatch(ScheduleAction.EditTable(TableEdit.Copy("demo", "副本")))
+        advanceUntilIdle()
+        assertNotEquals("demo", model.state.value.activeTableId)
+        assertNull(model.state.value.pickedDate)
+    }
+
     @Test fun ignoresInvalidSelections() = runTest {
         val model = ScheduleViewModel(demo)
         advanceUntilIdle()
         val initial = model.state.value
-        model.dispatch(ScheduleAction.SelectWeek(0))
-        model.dispatch(ScheduleAction.SelectWeek(21))
+        model.dispatch(ScheduleAction.SelectWeek(Int.MIN_VALUE))
+        model.dispatch(ScheduleAction.SelectWeek(Int.MAX_VALUE))
         model.dispatch(ScheduleAction.SelectTerm("unknown"))
         assertSame(initial, model.state.value)
     }
