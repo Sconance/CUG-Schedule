@@ -53,7 +53,7 @@ git("-c", "credential.helper=", "-c",
 info = dict(name=release["name"] or tag, body=release["body"] or tag,
             prerelease=release["prerelease"], access_token=token)
 current = requests.get(f"{api}/tags/{tag}", timeout=30)
-if current.status_code == 404:
+if current.status_code == 404 or checked(current).json() is None:
     dest = checked(requests.post(api, json=dict(info, tag_name=tag, target_commitish=commit),
                                  timeout=30)).json()
 else:
