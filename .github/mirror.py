@@ -74,13 +74,24 @@ else:
         checked(requests.patch(f"{api}/{dest['id']}", json=info, timeout=30))
 
 attachments = f"{api}/{dest['id']}/attach_files"
-files = checked(requests.get(attachments, headers={"Authorization": "token " + token},
-                             timeout=30)).json()
-if not any(f.get("name") == name for f in files):
-    print("Uploading", name, flush=True)
-    checked(requests.post(attachments, data={"access_token": token},
-                          files={"file": (name, apk, "application/vnd.android.package-archive")},
-                          timeout=120))
+def attached():
+    files = checked(requests.get(attachments, headers={"Authorization": "token " + token},
+                                 timeout=30)).json()
+    return any(f.get("name") == name for f in files)
+
+
+for attempt in range(3):
+    if attached():
+        break
+    print("Uploading", name, attempt + 1, flush=True)
+    try:
+        checked(requests.post(attachments, data={"access_token": token},
+                              files={"file": (name, apk, "application/vnd.android.package-archive")},
+                              timeout=(60, 120)))
+        break
+    except (requests.ConnectionError, requests.Timeout):
+        if attempt == 2 and not attached():
+            raise
 url = f"https://gitee.com/{repo}/releases/download/{tag}/{name}"
 verify(url)
 print("Verified public download:", url, asset["digest"])
