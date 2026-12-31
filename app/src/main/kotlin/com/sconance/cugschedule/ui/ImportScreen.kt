@@ -19,6 +19,9 @@ import com.sconance.cugschedule.contract.*
 import com.sconance.cugschedule.importer.CalendarFile
 import com.sconance.cugschedule.importer.CugSource
 import com.sconance.cugschedule.importer.Exam
+import com.sconance.cugschedule.events
+import com.sconance.cugschedule.scheduleNotices
+import com.sconance.cugschedule.widgetRefresh
 import com.sconance.cugschedule.presentation.ScheduleAction
 import com.sconance.cugschedule.presentation.ScheduleUiState
 import java.time.LocalDate
@@ -34,9 +37,9 @@ import kotlinx.coroutines.withContext
 import com.sconance.cugschedule.presentation.WeekContent
 
 @Composable
-fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek: suspend (String, Int) -> WeekSchedule) {
+fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek: suspend (String, Int) -> WeekSchedule, shortcut: String? = null, link: android.content.Intent? = null) {
     val resolver = LocalContext.current.applicationContext.contentResolver
-    var exams by rememberSaveable { mutableStateOf(false) }
+    var exams by rememberSaveable { mutableStateOf(shortcut=="exams") }
     val active = state.catalog.tables.find { it.id == state.activeTableId }
     val context = LocalContext.current.applicationContext
     val book = remember { ExamBook(context) }
@@ -53,15 +56,47 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
     val lists = loaded ?: Result.success(emptyList())
     val settingsScroll = rememberScrollState()
     val timetableScroll = rememberSaveable(active?.id, state.week) { mutableIntStateOf(0) }
-    var fromSettings by rememberSaveable { mutableStateOf<String?>(null) }
+    var fromSettings by rememberSaveable { mutableStateOf(shortcut?.takeIf { it=="add" }) }
+    LaunchedEffect(Unit) { if(shortcut=="today") send(ScheduleAction.GoToToday) }
+    fun changed() {
+        context.scheduleNotices()
+        context.sendBroadcast(widgetRefresh(context))
+    }
     var manage by rememberSaveable { mutableStateOf(false) }
     var initialDetail by rememberSaveable { mutableStateOf<String?>(null) }
     var initialExam by rememberSaveable { mutableStateOf<Exam?>(null) }
+    var linked by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(state.content,loaded,active?.id) {
+        if(linked || link?.action!="com.sconance.cugschedule.detail" || loaded==null) return@LaunchedEffect
+        val origin=link.getStringExtra("source") ?: return@LaunchedEffect
+        val event=link.getStringExtra("event")
+        fun missing() {
+            linked=true
+            android.widget.Toast.makeText(context,"安排已变更，请查看最新课表",android.widget.Toast.LENGTH_SHORT).show()
+        }
+        val course=link.getStringExtra("course").orEmpty()
+        if(course.isEmpty()) {
+            val entry=lists.getOrNull()?.find { it.id==origin }
+            initialExam=entry?.rows?.firstOrNull { row -> entry.copy(rows=listOf(row)).events().firstOrNull()?.id==event }
+            if(initialExam==null) missing() else { linked=true;exams=true }
+        } else {
+            val week=(state.content as? WeekContent.Ready)?.schedule ?: return@LaunchedEffect
+            val table=catalog.tables.find { it.id==origin } ?: return@LaunchedEffect missing()
+            if(active?.id!=origin) { send(ScheduleAction.SelectTable(origin));return@LaunchedEffect }
+            val date=runCatching { java.time.LocalDate.parse(link.getStringExtra("date")) }.getOrNull() ?: return@LaunchedEffect missing()
+            val target=table.term.weekOn(date) ?: return@LaunchedEffect missing()
+            if(week.week!=target) { send(ScheduleAction.SelectWeek(target));return@LaunchedEffect }
+            if(week.courses.none { it.id==course }) return@LaunchedEffect missing()
+            send(ScheduleAction.PickDate(date))
+            linked=true
+            fromSettings="detail/$course"
+        }
+    }
     var tablesFromSettings by rememberSaveable { mutableStateOf(false) }
     var semester by rememberSaveable { mutableStateOf(false) }
     var addingExam by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
-    var hub by rememberSaveable { mutableStateOf(false) }
+    var hub by rememberSaveable { mutableStateOf(shortcut=="import") }
     var examImport by rememberSaveable { mutableStateOf(false) }
     var sharing by rememberSaveable { mutableStateOf(false) }
     var browser by remember { mutableStateOf(false) }
@@ -99,9 +134,11 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
             ExamScreen(active, state.catalog.tables, lists.getOrThrow(), loadWeek,
                 { updated ->
                     withContext(Dispatchers.IO) { book.save(updated) }
+                    changed()
                     loaded = Result.success((lists.getOrThrow().filterNot { it.id == updated.id } + updated).sortedBy { it.name })
                 }, { id ->
                     book.remove(id)
+                    changed()
                     loaded = Result.success(lists.getOrThrow().filterNot { it.id == id })
                 }, initialImport = examImport, initialExam = initialExam, initialAdd = addingExam,
                     preferredDate = state.pickedDate ?: state.today) {
@@ -212,7 +249,7 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
                     editSemester = { send(ScheduleAction.ClearTableResult); semester = true },
                     addExam = { addingExam = true; exams = true },
                     quickSettings = { settings = true }, savedScroll = timetableScroll, editorFromSettings = fromSettings,
-                    backToSettings = { fromSettings = null; settings = true }) { dismiss ->
+                    backToSettings = { settings = fromSettings in listOf("courses","records"); fromSettings = null }) { dismiss ->
                     Column {
                         DropdownMenuItem({ Text("导入与同步") }, { dismiss(); hub = true })
                         DropdownMenuItem({ Text("分享课表") }, { dismiss(); sharing = true }, enabled = ready != null)

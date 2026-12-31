@@ -127,15 +127,16 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
     var options by remember(prefs) { mutableStateOf(prefs.options()) }
     var settings by remember(prefs) { mutableStateOf(false) }
     if (settings) DisplaySettings(options, (state.content as? WeekContent.Ready)?.schedule,
-        { settings = false }) { it.save(prefs); options = it; settings = false }
+        { settings = false }) { it.save(prefs); context.sendBroadcast(com.sconance.cugschedule.widgetRefresh(context)); options = it; settings = false }
     var addMenu by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val editorStates = rememberSaveableStateHolder()
     var stack by rememberSaveable(state.activeTableId, editorFromSettings) {
         mutableStateOf(when (editorFromSettings) {
+            "add" -> listOf<Editor>(Editor.Form(null))
             "courses" -> listOf<Editor>(Editor.All)
             "records" -> listOf<Editor>(Editor.Records)
-            else -> emptyList()
+            else -> if(editorFromSettings?.startsWith("detail/")==true) listOf(Editor.Detail(editorFromSettings.substringAfter("/"))) else emptyList()
         })
     }
     val editor = stack.lastOrNull()

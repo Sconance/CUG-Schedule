@@ -183,7 +183,7 @@ internal fun DisplaySettings(initial: DisplayOptions, week: WeekSchedule?,
 }
 
 @Composable
-private fun Toggle(label: String, value: Boolean, change: (Boolean) -> Unit) {
+internal fun Toggle(label: String, value: Boolean, change: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().toggleable(value, role = Role.Switch, onValueChange = change).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f).padding(end = 12.dp))
         Switch(value, null)

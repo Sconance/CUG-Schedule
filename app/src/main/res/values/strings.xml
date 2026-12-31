@@ -1,1 +1,7 @@
-<resources><string name="app_name">CUG 课程表</string></resources>
+<resources><string name="app_name">CUG 课程表</string>
+<string name="quick_today">今日课表</string>
+<string name="quick_add">添加课程</string>
+<string name="quick_exams">考试安排</string>
+<string name="quick_import">导入课表</string>
+<string name="widget_next">当前与下一节</string>
+<string name="widget_exam">考试倒计时</string></resources>

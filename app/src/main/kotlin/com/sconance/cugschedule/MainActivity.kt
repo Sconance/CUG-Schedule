@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        checkNotices()
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_DATE_CHANGED)
             addAction(Intent.ACTION_TIME_CHANGED)
@@ -121,14 +122,19 @@ class MainActivity : ComponentActivity() {
                 if (state.courseResult is com.sconance.cugschedule.contract.CourseResult.Saved ||
                     state.tableResult is com.sconance.cugschedule.contract.TableResult.Saved ||
                     state.importState is com.sconance.cugschedule.contract.ImportState.Saved)
+                {
                     WidgetChanges.dirty.set(true)
+                    scheduleNotices()
+                    sendBroadcast(widgetRefresh(this@MainActivity))
+                    WidgetChanges.dirty.set(false)
+                }
             }
             LaunchedEffect(state.activeTableId) {
                 state.activeTableId?.let { id ->
                     getSharedPreferences("general", MODE_PRIVATE).edit { putString("lastTable", id) }
                 }
             }
-            CugTheme { UpdateHost { ImportHost(state, model::dispatch, model::weekForConflictCheck) } }
+            CugTheme { UpdateHost { ImportHost(state, model::dispatch, model::weekForConflictCheck, intent.action?.substringAfterLast('.'),intent) } }
         }
     }
 }

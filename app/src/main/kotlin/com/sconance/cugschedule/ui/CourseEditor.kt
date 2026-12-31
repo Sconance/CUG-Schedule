@@ -175,6 +175,7 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             draft.teacher?.let { Text("教师 · $it") }
                             CourseInfoText(draft.info)
+                            CourseReminder(week.term.timetableId,course.id)
                             FormSection("常规上课安排")
                             draft.meetings.forEach { m ->
                                 Text("周${days[m.day.value-1]} ${m.fixed.label(m.firstPeriod, m.lastPeriod)} · ${(m.campus ?: week.campus).label()}")

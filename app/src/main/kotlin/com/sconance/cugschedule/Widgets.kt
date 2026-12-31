@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.widget.RemoteViews
 import androidx.core.content.edit
 import com.sconance.cugschedule.data.*
+import com.sconance.cugschedule.contract.WeekSchedule
 import com.sconance.cugschedule.ui.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
@@ -19,14 +20,16 @@ internal object WidgetChanges {
     val dirty = java.util.concurrent.atomic.AtomicBoolean()
 }
 
+class NextWidget : ScheduleWidget()
+class ExamWidget : ScheduleWidget()
 class TodayWidget : ScheduleWidget()
 class AgendaWidget : ScheduleWidget()
 class WeekWidget : ScheduleWidget()
 class ClockWidget : ScheduleWidget()
 
 open class ScheduleWidget : AppWidgetProvider() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = refresh(context)
-    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) = refresh(context)
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = refresh(context, invalidate=ids)
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) = refresh(context,invalidate=intArrayOf(id))
     override fun onDeleted(context: Context, ids: IntArray) {
         ids.forEach { context.deleteSharedPreferences("widget-$it") }
         context.sendBroadcast(widgetRefresh(context))
@@ -45,8 +48,8 @@ class WidgetRefresh : BroadcastReceiver() {
                 context.getSharedPreferences("widget-$id", 0).edit { putInt("page", intent.getIntExtra("next", 0)).putString("pageDate", LocalDate.now().toString()) }
                 refresh(context, id)
             }
-            REFRESH, Intent.ACTION_DATE_CHANGED, Intent.ACTION_TIME_CHANGED,
-            Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_MY_PACKAGE_REPLACED -> refresh(context)
+            REFRESH, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_DATE_CHANGED, Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_MY_PACKAGE_REPLACED -> refresh(context,force=intent.getBooleanExtra("force",false))
         }
     }
 }
@@ -57,11 +60,15 @@ internal fun widgetRefresh(context: Context) = Intent(context, WidgetRefresh::cl
 
 private val widgetLock = Mutex()
 private val worker = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-private fun BroadcastReceiver.refresh(context: Context, only: Int? = null) {
+private fun BroadcastReceiver.refresh(context: Context, only: Int? = null,force:Boolean=false,invalidate:IntArray=intArrayOf()) {
     val pending = goAsync()
     worker.launch {
         try {
-            widgetLock.withLock { updateWidgets(context.applicationContext, only) }
+            widgetLock.withLock {
+                if(force) fingerprints.clear()
+                invalidate.forEach { fingerprints.remove(it) }
+                updateWidgets(context.applicationContext, only)
+            }
         } catch (e: Exception) {
             android.util.Log.w("Widget", "Refresh failed", e)
         } finally { pending?.finish() }
@@ -76,13 +83,18 @@ internal fun widgetRepository(context: Context): DemoScheduleRepository {
 
 internal enum class WidgetKind(val provider: Class<*>) {
     TODAY(TodayWidget::class.java), AGENDA(AgendaWidget::class.java),
-    WEEK(WeekWidget::class.java), CLOCK(ClockWidget::class.java)
+    WEEK(WeekWidget::class.java), CLOCK(ClockWidget::class.java),
+    NEXT(NextWidget::class.java), EXAMS(ExamWidget::class.java)
 }
 
 internal data class WidgetStyle(val table: String?, val color: Int, val alpha: Int, val radius: Int,
-                               val font: Int = 100, val days: Int = 3, val times: Boolean = false) {
+                               val font: Int = 100, val days: Int = 3, val times: Boolean = false,
+                               val mode: Int = 2, val fields: Int = 3, val hide: Boolean = false, val tomorrow: Boolean = false,
+                               val books:Set<String>?=null, val room:Boolean=true,val seat:Boolean=true) {
     fun save(context: Context, id: Int) {
         context.getSharedPreferences("widget-$id", 0).edit {
+            putStringSet("books",books).putBoolean("room",room).putBoolean("seat",seat)
+            putInt("mode",mode).putInt("fields",fields).putBoolean("hide",hide).putBoolean("tomorrow",tomorrow)
             putInt("font", font).putInt("days", days).putBoolean("times", times).remove("page")
             putString("table", table).putInt("color", color).putInt("alpha", alpha).putInt("radius", radius)
         }
@@ -93,7 +105,9 @@ internal data class WidgetStyle(val table: String?, val color: Int, val alpha: I
 
 internal fun widgetStyle(context: Context, id: Int) = context.getSharedPreferences("widget-$id", 0).run {
     WidgetStyle(getString("table", null), getInt("color", android.graphics.Color.WHITE), getInt("alpha", 92), getInt("radius", 18),
-        getInt("font", 100).coerceIn(80, 120), getInt("days", 3).coerceIn(1, 7), getBoolean("times", false))
+        getInt("font", 100).coerceIn(80, 120), getInt("days", 3).coerceIn(1, 7), getBoolean("times", false),
+        getInt("mode",2),getInt("fields",3),getBoolean("hide",false),getBoolean("tomorrow",false),
+        getStringSet("books",null),getBoolean("room",true),getBoolean("seat",true))
 }
 
 internal fun widgetSize(options: Bundle, landscape: Boolean): Pair<Int, Int> {
@@ -102,11 +116,28 @@ internal fun widgetSize(options: Bundle, landscape: Boolean): Pair<Int, Int> {
     return w to h
 }
 
+internal fun List<ExamTable>.nextExam(id:String?,now:LocalDateTime,style:WidgetStyle):Entry? =
+    filter { b -> style.books?.contains(b.id) ?: (id in b.targets) }
+        .flatMap { it.events() }.filter { it.start>now }.minByOrNull { it.start }
+
+internal fun WeekSchedule.following(kind:WidgetKind,style:WidgetStyle,now:LocalDateTime):WeekSchedule? {
+    if(kind==WidgetKind.NEXT) {
+        if(widgetLessons(kind,now).isNotEmpty()) return null
+        for(i in maxOf(week+1,1)..term.weekCount) {
+            val candidate=forPage(i)
+            if(candidate.lessons.isNotEmpty()) return candidate
+        }
+    } else if((style.tomorrow || kind==WidgetKind.AGENDA) && week+1 in term.browsingWeeks) return forPage(week+1)
+    return null
+}
+private val fingerprints=mutableMapOf<Int,Int>()
+internal data class WidgetHit(val x:Float,val y:Float,val w:Float,val h:Float,val e:Entry)
 private suspend fun updateWidgets(context: Context, only: Int?) {
     val manager = AppWidgetManager.getInstance(context)
     val installed = WidgetKind.entries.flatMap { kind ->
         manager.getAppWidgetIds(ComponentName(context, kind.provider)).map { it to kind }
     }
+    fingerprints.keys.retainAll(installed.map { it.first }.toSet())
     val alarm = context.getSystemService(AlarmManager::class.java) ?: return
     val tick = PendingIntent.getBroadcast(context, 0, widgetRefresh(context), PendingIntent.FLAG_IMMUTABLE)
     if (installed.isEmpty()) {
@@ -119,13 +150,19 @@ private suspend fun updateWidgets(context: Context, only: Int?) {
     val day = now.toLocalDate()
     var next = day.plusDays(1).atStartOfDay()
     val weeks = mutableMapOf<String, com.sconance.cugschedule.contract.WeekSchedule>()
+    val books by lazy { ExamBook(context).read(catalog.tables) }
+    val displays=mutableMapOf<String,DisplayOptions>()
+    val future=mutableMapOf<String,WeekSchedule?>()
     for ((id, kind) in installed) runCatching {
         if (only != null && id != only) return@runCatching
         val style = widgetStyle(context, id)
         val table = catalog.tables.find { it.id == (style.table ?: catalog.defaultId) }
         val week = table?.let { weeks.getOrPut(it.id) { repo.loadWeek(it.term.id, it.term.displayWeek(day)) } }
-        val display = context.getSharedPreferences("display-${table?.id}", 0).options().resolved(week?.courses.orEmpty())
-        week?.lessons?.filter { it.date == day }?.forEach { lesson ->
+        val display = displays.getOrPut(table?.id.orEmpty()) {
+            context.getSharedPreferences("display-${table?.id}",0).options().resolved(week?.courses.orEmpty())
+        }
+        val dynamic=kind==WidgetKind.NEXT || kind==WidgetKind.TODAY || style.hide
+        if(dynamic) week?.lessons?.filter { it.date == day }?.forEach { lesson ->
             week.timeOf(lesson)?.let { time ->
                 for (t in listOf(time.start, time.end)) {
                     val boundary = day.atTime(t)
@@ -136,16 +173,24 @@ private suspend fun updateWidgets(context: Context, only: Int?) {
         val options = manager.getAppWidgetOptions(id)
         val landscape = context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         val (w, h) = widgetSize(options, landscape)
-        val upcoming = if (kind == WidgetKind.AGENDA && week != null && day.dayOfWeek.value + style.days > 8) {
-            val date = day.plusDays(7)
-            weeks.getOrPut("next-${table.id}") { week.forPage(table.term.displayWeek(date)) }
-        } else null
+        val futureKey=table?.id+":"+kind.name+":"+style.tomorrow
+        if(futureKey !in future) future[futureKey]=week?.following(kind,style,now)
+        val upcoming=future[futureKey]
         val page = context.getSharedPreferences("widget-$id", 0).run {
             if (getString("pageDate", null) == day.toString()) getInt("page", 0) else 0
         }
         var pages = 1
+        val hits = mutableListOf<WidgetHit>()
+        val exam = if (kind==WidgetKind.EXAMS) books.nextExam(table?.id,now,style) else null
+        if(exam!=null) next=minOf(next,exam.start,now.plusMinutes(if(exam.start<=now.plusHours(1)) 1 else 15))
+        val boundary=if(dynamic) week?.lessons?.filter { it.date==day }?.map { l->
+            week.timeOf(l)?.let { t -> when { now.toLocalTime()<t.start -> 0; now.toLocalTime()<t.end -> 1; else -> 2 } }
+        } else null
+        val signature=listOf(kind,style,table,week?.lessons,upcoming?.lessons,day,display.colors,w,h,page,boundary,
+            exam,exam?.let { left(now,it.start) }).hashCode()
+        if(fingerprints[id]==signature && only==null) return@runCatching
         val result = drawScheduleWidget(kind, week, now, display, style, w, h, context.resources.displayMetrics.density,
-            table?.name, upcoming, page) { pages = it }
+            table?.name, upcoming, page,exam,hits) { pages = it }
         val views = RemoteViews(context.packageName, R.layout.schedule_widget)
         views.setImageViewBitmap(R.id.widget_image, result.first)
         views.setContentDescription(R.id.widget_image, result.second)
@@ -163,7 +208,23 @@ private suspend fun updateWidgets(context: Context, only: Int?) {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         views.setOnClickPendingIntent(R.id.widget_image, PendingIntent.getActivity(context, id,
             Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+        views.removeAllViews(R.id.widget_hits)
+        val density=context.resources.displayMetrics.density
+        if(w>0 && h>0) hits.take(60).forEach { hit ->
+            val zone=RemoteViews(context.packageName,R.layout.widget_hit)
+            fun px(value:Float)=(value.coerceAtLeast(0f)*density).toInt()
+            zone.setViewPadding(R.id.hit_outer,px(hit.x),px(hit.y),px(w-hit.x-hit.w),px(h-hit.y-hit.h))
+            zone.setContentDescription(R.id.hit_target,hit.e.name)
+            zone.setOnClickPendingIntent(R.id.hit_target,context.detail(hit.e))
+            views.addView(R.id.widget_hits,zone)
+        }
         manager.updateAppWidget(id, views)
+        fingerprints[id]=signature
     }.onFailure { android.util.Log.w("Widget", "Widget update failed", it) }
-    if (only == null) alarm.set(AlarmManager.RTC, next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), tick)
+    if (only == null) {
+        try {
+            if(context.precise()) alarm.setExact(AlarmManager.RTC,next.millis(),tick)
+            else alarm.set(AlarmManager.RTC,next.millis(),tick)
+        } catch(_:SecurityException) { alarm.set(AlarmManager.RTC,next.millis(),tick) }
+    }
 }

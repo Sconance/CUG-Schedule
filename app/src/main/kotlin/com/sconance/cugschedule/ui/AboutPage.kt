@@ -170,6 +170,9 @@ internal fun AboutPage(close: () -> Unit) {
         if (log) AlertDialog(onDismissRequest = { log = false }, title = { Text("更新日志") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FormSection("Beta 5")
+                    Text("优化提醒调度、权限诊断和桌面小部件。支持拖动通知字段排序、独立选择考试表和跳转对应课程详情。")
+                    Text("新增课前与考试提醒、下一场考试倒计时、明日概览、学期统计和桌面快捷方式。小部件支持六种布局和实时预览。")
                     FormSection("Beta 4")
                     Text("课程和调补课可指定起止时间。新增月历、时间滚轮、网格线开关和教务导入指引。")
                     Text("重做四种桌面课表，近日课程支持跨周。优化课表滚动，支持应用内下载更新。")

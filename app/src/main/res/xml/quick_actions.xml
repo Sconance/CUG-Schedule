@@ -1,0 +1,6 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+<shortcut android:shortcutId="today" android:shortcutShortLabel="@string/quick_today" android:icon="@drawable/ic_cug_schedule"><intent android:action="com.sconance.cugschedule.today" android:targetPackage="com.sconance.cugschedule" android:targetClass="com.sconance.cugschedule.MainActivity"/></shortcut>
+<shortcut android:shortcutId="add" android:shortcutShortLabel="@string/quick_add" android:icon="@drawable/ic_cug_schedule"><intent android:action="com.sconance.cugschedule.add" android:targetPackage="com.sconance.cugschedule" android:targetClass="com.sconance.cugschedule.MainActivity"/></shortcut>
+<shortcut android:shortcutId="exams" android:shortcutShortLabel="@string/quick_exams" android:icon="@drawable/ic_cug_schedule"><intent android:action="com.sconance.cugschedule.exams" android:targetPackage="com.sconance.cugschedule" android:targetClass="com.sconance.cugschedule.MainActivity"/></shortcut>
+<shortcut android:shortcutId="import" android:shortcutShortLabel="@string/quick_import" android:icon="@drawable/ic_cug_schedule"><intent android:action="com.sconance.cugschedule.import" android:targetPackage="com.sconance.cugschedule" android:targetClass="com.sconance.cugschedule.MainActivity"/></shortcut>
+</shortcuts>

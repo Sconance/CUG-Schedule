@@ -22,6 +22,11 @@ internal fun SettingsHub(state: ScheduleUiState, close: () -> Unit, tables: () -
     var last by remember { mutableStateOf(prefs.getBoolean("restoreLast", false)) }
     var appearance by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
+    var section by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    if(section.isNotEmpty()) {
+        ToolsPage(section,state.catalog,state.activeTableId) { section="" }
+        return
+    }
     if (about) {
         AboutPage { about = false }
         return
@@ -34,12 +39,33 @@ internal fun SettingsHub(state: ScheduleUiState, close: () -> Unit, tables: () -
     if (appearance && table != null) {
         val displayPrefs = remember(table.id) { context.getSharedPreferences("display-${table.id}", 0) }
         DisplaySettings(displayPrefs.options(), (state.content as? WeekContent.Ready)?.schedule, { appearance = false }) {
-            it.save(displayPrefs); appearance = false
+            it.save(displayPrefs); context.sendBroadcast(com.sconance.cugschedule.widgetRefresh(context)); appearance = false
         }
     }
     Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().verticalScroll(scroll).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PageTitle("设置", close)
+        FormSection("当前课表")
+        HubRow("管理全部课表", default?.let { "默认：${it.name}" } ?: "尚未设置默认课表", tables, mark = Mark.Calendar)
+        HubRow("课程管理与配色", "", courses, state.content is WeekContent.Ready, Mark.Calendar)
+        HubRow("调课记录", "", records, state.content is WeekContent.Ready, Mark.File)
+        HubRow("学期统计",table?.name.orEmpty(),{ section="学期统计" },table!=null,Mark.File)
+        FormSection("全局外观")
+        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassStylePicker(LocalGlass.current) { glass -> style.edit { putBoolean("glass", glass) } }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ThemeMode.entries.forEach { mode ->
+                        FilterChip(theme == mode, { theme = mode; style.edit { putString("mode", mode.name) } }, { Text(mode.label) })
+                    }
+                }
+            }
+        }
+        HubRow("课表显示设置", table?.name ?: "请先新建课表", { appearance = true }, table != null, mark = Mark.Palette)
+        HubRow("桌面小部件","添加、调整与使用教程",{ section="桌面小部件" },mark=Mark.Palette)
+        FormSection("提醒")
+        HubRow("通知与提醒","课前、考试、倒计时与明日概览",{ section="通知与提醒" },mark=Mark.Calendar)
+        HubRow("权限与后台运行","通知、闹钟与故障排查",{section="权限与后台运行"})
         FormSection("全局设置")
         Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -62,23 +88,6 @@ internal fun SettingsHub(state: ScheduleUiState, close: () -> Unit, tables: () -
             }
         }
         Spacer(Modifier.height(6.dp))
-        FormSection("全局外观")
-        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassStylePicker(LocalGlass.current) { glass -> style.edit { putBoolean("glass", glass) } }
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ThemeMode.entries.forEach { mode ->
-                        FilterChip(theme == mode, { theme = mode; style.edit { putString("mode", mode.name) } }, { Text(mode.label) })
-                    }
-                }
-            }
-        }
-        FormSection("当前课表")
-        HubRow("课表显示设置", table?.name ?: "请先新建课表", { appearance = true }, table != null, mark = Mark.Palette)
-        HubRow("课程管理与配色", "", courses, state.content is WeekContent.Ready, Mark.Calendar)
-        HubRow("调课记录", "", records, state.content is WeekContent.Ready, Mark.File)
-        FormSection("数据管理")
-        HubRow("管理全部课表", default?.let { "默认：${it.name}" } ?: "尚未设置默认课表", tables, mark = Mark.Calendar)
         ClearCacheRow()
         Spacer(Modifier.height(6.dp))
         FormSection("其他")
