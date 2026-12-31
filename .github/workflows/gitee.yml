@@ -1,0 +1,32 @@
+name: Gitee mirror
+on:
+  release:
+    types: [published, edited]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: GitHub Release tag
+        required: true
+        default: v0.4.0-beta.6
+permissions:
+  contents: read
+concurrency:
+  group: gitee-mirror
+  cancel-in-progress: false
+jobs:
+  mirror:
+    if: github.repository == 'Sconance/CUG-Schedule' && (github.event_name == 'release' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Sync source and verify public APK
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
+        run: python3 .github/mirror.py
