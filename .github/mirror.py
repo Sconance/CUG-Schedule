@@ -45,10 +45,18 @@ ref = "refs/tags/" + tag
 commit = git("rev-parse", "--verify", ref + "^{commit}")
 git("merge-base", "--is-ancestor", commit, "HEAD")
 print("Syncing main and", tag, flush=True)
-git("-c", "credential.helper=", "-c",
-    'credential.helper=!f() { echo username=Sconance; echo "password=$GITEE_TOKEN"; }; f',
-    "push", f"https://gitee.com/{repo}.git", "HEAD:refs/heads/main", ref,
-    env=dict(os.environ, GITEE_TOKEN=token, GIT_TERMINAL_PROMPT="0"))
+for attempt in range(3):
+    try:
+        git("-c", "http.version=HTTP/1.1", "-c", "http.lowSpeedLimit=1",
+            "-c", "http.lowSpeedTime=40", "-c", "credential.helper=", "-c",
+            'credential.helper=!f() { echo username=Sconance; echo "password=$GITEE_TOKEN"; }; f',
+            "push", f"https://gitee.com/{repo}.git", "HEAD:refs/heads/main", ref,
+            timeout=100, env=dict(os.environ, GITEE_TOKEN=token, GIT_TERMINAL_PROMPT="0"))
+        break
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        if attempt == 2:
+            raise
+        print("Retrying push", flush=True)
 
 info = dict(name=release["name"] or tag, body=release["body"] or tag,
             prerelease=release["prerelease"], access_token=token)
