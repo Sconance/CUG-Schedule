@@ -126,6 +126,7 @@ internal fun ToolsPage(section:String,catalog:TimetableCatalog,active:String?,ex
                     val classes=d.items.filter { it.kind==CLASS }
                     val total=classes.sumOf { it.periods }
                     val done=classes.filter { it.end<=now }.sumOf { it.periods }
+                    val byCourse=classes.groupBy { it.override }
                     val recorded=d.courses.mapNotNull { it.details.info.credits.toBigDecimalOrNull() }
                     val credits=recorded.sumOf { it }.stripTrailingZeros().toPlainString()
                     val creditLabel=when {
@@ -142,7 +143,7 @@ internal fun ToolsPage(section:String,catalog:TimetableCatalog,active:String?,ex
                     if(d.courses.any { it.details.meetings.any { m-> m.fixed!=null } }) Text("自定义时间按每 45 分钟一节向上折算")
                     FormSection("各课程进度")
                     d.courses.forEach { course ->
-                        val list=classes.filter { it.override==overrideKey(active.orEmpty(),course.id) }
+                        val list=byCourse[overrideKey(active.orEmpty(),course.id)].orEmpty()
                         Text(course.details.name+"   "+list.count { it.end<=now }+"/"+list.size+" 次")
                     }
                 } ?: Text("正在读取课表…")
@@ -152,9 +153,10 @@ internal fun ToolsPage(section:String,catalog:TimetableCatalog,active:String?,ex
                     val ids=r.scope("tables",catalog.defaultId.orEmpty())
                     fun status(id:String)=when {
                         !r.on(id) -> "关闭"
+                        r.paused(now.toLocalDate()) -> "暂停中"
                         !manager.areNotificationsEnabled() -> "通知未授权"
                         manager.getNotificationChannel(id).importance==0 -> "系统已关闭此渠道"
-                        id==CLASS && catalog.tables.none { it.id in ids } -> "未选择有效课表"
+                        id==CLASS && catalog.tables.none { !it.archived && it.id in ids } -> "未选择有效课表"
                         id in listOf(EXAM,TIMER) && data!=null && data?.exams?.none { b ->
                             if(r["books"].isBlank()) b.targets.any { it in ids } else b.id in r.scope("books","")
                         }==true -> "未选择有效考试表"
@@ -162,9 +164,29 @@ internal fun ToolsPage(section:String,catalog:TimetableCatalog,active:String?,ex
                         else -> "已开启"
                     }
                     channels.forEach { (id,name) -> HubRow(name,status(id),{page=id},mark=Mark.Calendar) }
+                    HubRow("暂停提醒",if(r["pauseEnd"]>=now.toLocalDate().toString()) r["pauseStart"]+" 至 "+r["pauseEnd"] else "不暂停",{page="暂停提醒"})
                     HubRow("提醒来源","课表与考试表",{page="提醒来源"})
                     HubRow("未来七天","查看提醒计划",{page="未来七天"})
                     HubRow("权限与后台运行","检查通知、闹钟和测试提醒",{page="权限与后台运行"})
+                }
+                page=="暂停提醒" -> {
+                    val day=now.toLocalDate()
+                    var start by remember { mutableStateOf(runCatching { LocalDate.parse(r["pauseStart"]) }.getOrDefault(day)) }
+                    var end by remember { mutableStateOf(runCatching { LocalDate.parse(r["pauseEnd"]) }.getOrDefault(day)) }
+                    fun pause(a:LocalDate?,b:LocalDate?) {
+                        c.noticePrefs().edit { putString("pauseStart",a?.toString().orEmpty());putString("pauseEnd",b?.toString().orEmpty()) }
+                        r=c.rules(); c.scheduleNotices();back()
+                    }
+                    FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton({pause(null,null)}) { Text("不暂停") }
+                        OutlinedButton({pause(day,day)}) { Text("今天") }
+                        OutlinedButton({pause(day.plusDays(1),day.plusDays(1))}) { Text("明天") }
+                    }
+                    FormSection("指定日期范围")
+                    DateField(start,"开始") { start=it;if(end<start) end=start }
+                    DateField(end,"结束") { end=it }
+                    Button({pause(start,end)},enabled=end>=start && end>=day) { Text("暂停至结束日午夜") }
+                    Text("暂停期间不发送四类提醒，结束后自动恢复。")
                 }
                 page=="提醒来源" -> {
                     @Composable fun choose(k:String,label:String,choices:List<Pair<String,String>>) {
@@ -182,7 +204,7 @@ internal fun ToolsPage(section:String,catalog:TimetableCatalog,active:String?,ex
                         if(selected.any { id-> choices.none { it.first==id } }) Text("部分来源已移除，请重新选择")
                     }
                     FormSection("课程")
-                    choose("tables","跟随默认课表",catalog.tables.map { it.id to it.name })
+                    choose("tables","跟随默认课表",catalog.tables.filterNot { it.archived }.map { it.id to it.name })
                     FormSection("考试")
                     choose("books","跟随所选课表关联的考试表",data?.exams.orEmpty().map { it.id to it.name })
                     Text("时间待定的考试暂不提醒。")
@@ -211,6 +233,8 @@ internal fun ToolsPage(section:String,catalog:TimetableCatalog,active:String?,ex
                     if(list.isEmpty()) Text("未来七天没有课前或考试提醒")
                     list.forEach { Text("${it.at.toLocalDate()}  ${it.at.toLocalTime()}   ${it.event.name}") }
                     if(r.on(DIGEST)) Text("明日概览 · 每天 "+r["at"])
+                    FormSection("最近发送")
+                    Text(c.diagnostics().getString("deliveries",null) ?: "暂无课程或考试提醒")
                 }
                 else -> {
                     val name=channels.getValue(page)

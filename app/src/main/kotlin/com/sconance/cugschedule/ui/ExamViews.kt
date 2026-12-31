@@ -125,14 +125,15 @@ internal fun ExamColumnFilter(initial: Set<String>, close: () -> Unit, save: (Se
 }
 
 @Composable
-internal fun ExamRows(rows: List<Exam>, visibleColumns: List<String> = selectedExamColumns(null), inspect: (List<Exam>) -> Unit) {
+internal fun ExamRows(rows: List<Exam>, visibleColumns: List<String> = selectedExamColumns(null), now:java.time.LocalDateTime=java.time.LocalDateTime.now(), inspect: (List<Exam>) -> Unit) {
+    fun Modifier.examStatus(e:Exam):Modifier = if(e.timed()?.let { it.date.atTime(it.end)<=now }==true) this.then(Modifier.graphicsLayer { alpha=.62f }) else this
     val columns = selectedExamColumns(visibleColumns.toSet())
     if (LocalGlass.current) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             itemsIndexed(rows) { _, exam ->
                 val scheme = MaterialTheme.colorScheme
-                Surface(Modifier.fillMaxWidth().clickable { inspect(listOf(exam)) },
+                Surface(Modifier.fillMaxWidth().examStatus(exam).clickable { inspect(listOf(exam)) },
                     shape = RoundedCornerShape(20.dp), color = scheme.surface.copy(alpha = .84f),
                     border = BorderStroke(1.dp, scheme.surface)) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -174,7 +175,7 @@ internal fun ExamRows(rows: List<Exam>, visibleColumns: List<String> = selectedE
                 }
                 LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                     itemsIndexed(rows) { index, exam ->
-                        Row(Modifier.fillMaxWidth().background(if (index % 2 == 0) MaterialTheme.colorScheme.surface
+                        Row(Modifier.fillMaxWidth().examStatus(exam).background(if (index % 2 == 0) MaterialTheme.colorScheme.surface
                             else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f))
                             .clickable { inspect(listOf(exam)) }, verticalAlignment = Alignment.CenterVertically) {
                             columns.forEach { id ->

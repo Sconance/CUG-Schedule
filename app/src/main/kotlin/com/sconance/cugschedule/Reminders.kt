@@ -33,12 +33,12 @@ internal fun Context.detail(e: Entry): PendingIntent = PendingIntent.getActivity
         .putExtra("source",e.source).putExtra("event",e.id).putExtra("course",e.course)
         .putExtra("date",e.start.toLocalDate().toString()), FLAGS)
 
-internal fun Context.showNotice(kind: String, title: String, body: String, event: Entry?=null, test: Boolean=false) {
+internal fun Context.showNotice(kind: String, title: String, body: String, event: Entry?=null, test: Boolean=false, finished:Boolean=false) {
     val manager = channelsReady()
     if (!manager.areNotificationsEnabled()) return
     val b = Notification.Builder(this,kind).setSmallIcon(R.drawable.ic_notice)
         .setContentTitle(title).setContentText(body).setStyle(Notification.BigTextStyle().bigText(body))
-        .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(kind!=TIMER || test)
+        .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(kind!=TIMER || test || finished)
         .setContentIntent(event?.let { detail(it) } ?: PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),FLAGS))
     if (event!=null) {
         fun action(label:String,key:String) {
@@ -54,7 +54,7 @@ internal fun Context.showNotice(kind: String, title: String, body: String, event
         }
         b.setTimeoutAfter(((if (kind==TIMER) event.start else event.end).millis()-System.currentTimeMillis()).coerceAtLeast(1000))
     }
-    manager.notify(if(test) "preview" else if(kind==TIMER) TIMER else event?.id ?: kind,1,b.build())
+    manager.notify(if(finished) "exam-finished" else if(test) "preview" else if(kind==TIMER) TIMER else event?.id ?: kind,1,b.build())
 }
 internal fun LocalDateTime.millis() = atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
@@ -68,6 +68,7 @@ internal fun Context.checkNotices() {
 internal fun Context.testAlarm() {
     val a=getSystemService(AlarmManager::class.java)!!
     val at=System.currentTimeMillis()+60000
+    diagnostics().edit { putLong("testing",at);remove("tested") }
     val pi=signal("test")
     try {
         if(precise()) a.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,at,pi)
@@ -87,7 +88,10 @@ class ReminderReceiver : BroadcastReceiver() {
             try {
                 if(revision!=null) delay(180)
                 lock.withLock {
-                    if(intent.action=="test/") c.showNotice(CLASS,"定时测试成功","系统已触发提醒",test=true)
+                    if(intent.action=="test/") {
+                        c.showNotice(CLASS,"定时测试成功","系统已触发提醒",test=true)
+                        c.diagnostics().edit { remove("testing");putLong("tested",System.currentTimeMillis()) }
+                    }
                     else if(revision==null || revision==generation.get()) c.rebuild(intent.action.orEmpty())
                 }
             }
@@ -130,6 +134,19 @@ private suspend fun Context.rebuild(command:String) {
             .forEach { manager.cancel(it.tag,it.id) }
         return
     }
+    if(r.paused(now.toLocalDate())) {
+        val resume=LocalDate.parse(r["pauseEnd"]).plusDays(1).atStartOfDay().millis()
+        manager.activeNotifications.filter { it.notification.channelId in channels && it.tag!="preview" }
+            .forEach { manager.cancel(it.tag,it.id) }
+        history.edit { putLong("checked",resume) }
+        diag.edit { putLong("wake",resume);putLong("next",resume);putString("state","暂停至 "+r["pauseEnd"]) }
+        try {
+            if(precise()) alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,resume,wake)
+            else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,resume,wake)
+        } catch(_:SecurityException) { alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,resume,wake) }
+        backup(resume+180000)
+        return
+    }
     val items = agenda(r,window=now.toLocalDate()).items
     val unique = items.distinctBy { it.id }
     val valid = items.filter { r.on(it.kind) && r[it.override]!="off" && it.end>now }.associateBy { it.id }
@@ -153,7 +170,10 @@ private suspend fun Context.rebuild(command:String) {
         consider(at)
         if (!alert.timely(now) || !due(alert.key,at) || !sent.add(event.id)) continue
         val fields = event.fields(now)
+        val stamp=now.format(java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm"))
+        val records=diag.getString("deliveries","").orEmpty().lines()
         showNotice(event.kind,render(r[event.kind+".title"],fields).ifBlank { event.name },render(r[event.kind+".body"],fields),event)
+        diag.edit { putString("deliveries",(listOf("$stamp  ${event.name.take(40)}")+records).take(20).joinToString("\n")) }
     }
     if (r.on(DIGEST)) {
         val time = LocalTime.parse(r["at"])
@@ -177,7 +197,7 @@ private suspend fun Context.rebuild(command:String) {
                 (r["until"].isBlank() || e.start.toLocalDate().toString()<=r["until"])
         }.maxByOrNull { it.end }
         if(lastExam!=null && now<lastExam.end.plusMinutes(10) && due("finished/"+lastExam.id,lastExam.end))
-            showNotice(TIMER,"本轮考试已结束","辛苦了，好好休息一下。",test=true)
+            showNotice(TIMER,"本轮考试已结束","辛苦了，好好休息一下。",finished=true)
     }
     val target = unique.countdown(r,now)
     if (target==null) manager.cancel(TIMER,1) else {

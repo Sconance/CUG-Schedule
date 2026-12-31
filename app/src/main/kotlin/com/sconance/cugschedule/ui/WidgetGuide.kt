@@ -56,7 +56,7 @@ internal fun WidgetGuide() {
         WidgetKind.CLOCK to "今日全部 · 4×2",WidgetKind.AGENDA to "近日课程 · 4×2",
         WidgetKind.WEEK to "本周课表 · 4×4",WidgetKind.EXAMS to "下一场考试 · 4×2")
     Text("长按桌面空白处 → 小部件（添加工具）→ CUG 课程表。拖到桌面后选择课表并保存。")
-    Text("长按小部件拖动边框调整大小。点 ⋯ 修改外观，点课程查看详情，点页码翻页。")
+    Text("长按小部件拖动边框调整大小。点 ⋯ 修改外观，点课程查看详情，点页码翻页。周课表可点左右箭头切周，次日回到本周。")
     if(installed.values.any { it.isNotEmpty() }) {
         FormSection("已添加")
         labels.forEach { (kind,label) -> installed[kind]?.forEachIndexed { index,id ->

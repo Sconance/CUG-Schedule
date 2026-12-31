@@ -30,7 +30,8 @@ internal data class DisplayOptions(
     val mask: Int = 0,
     val opacity: Int = 100,
     val scheme: Int = 0,
-    val gridLines: Boolean = false
+    val gridLines: Boolean = false,
+    val splitOverlap:Boolean=false
 ) : java.io.Serializable {
     fun save(prefs: SharedPreferences) {
         com.sconance.cugschedule.WidgetChanges.dirty.set(true)
@@ -50,7 +51,7 @@ internal data class DisplayOptions(
                 .putInt("brightness", brightness)
                 .putInt("mask", mask)
                 .putInt("opacity", opacity)
-                .putInt("scheme", scheme).putBoolean("gridLines", gridLines)
+                .putInt("scheme", scheme).putBoolean("gridLines", gridLines).putBoolean("splitOverlap",splitOverlap)
             background?.let { putInt("background", it) }
             colors.forEach { (id, color) -> putInt("course:$id", color) }
         }
@@ -74,7 +75,7 @@ internal fun SharedPreferences.options() = DisplayOptions(
     getInt("brightness", 100).coerceIn(40, 150),
     getInt("mask", 0).coerceIn(0, 80),
     getInt("opacity", 100).coerceIn(40, 100),
-    getInt("scheme", 0).coerceIn(0, 3), getBoolean("gridLines", false)
+    getInt("scheme", 0).coerceIn(0, 3), getBoolean("gridLines", false),getBoolean("splitOverlap",false)
 )
 
 internal fun DisplayOptions.label(lesson: Lesson, name: String = lesson.name) = listOfNotNull(

@@ -33,7 +33,7 @@ private data class ExportFile(val file: File, val count: Int, val exams: Int,
                               val preview: androidx.compose.ui.graphics.ImageBitmap?)
 
 @Composable
-internal fun ShareScreen(table: Timetable, week: WeekSchedule, exams: List<Exam>?, close: () -> Unit) {
+internal fun ShareScreen(table: Timetable, week: WeekSchedule, exams: List<Exam>?, examOnly:Boolean=false, close: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val display = remember { context.getSharedPreferences("display-${table.id}", 0).options() }
@@ -41,16 +41,16 @@ internal fun ShareScreen(table: Timetable, week: WeekSchedule, exams: List<Exam>
     var semester by rememberSaveable { mutableStateOf(true) }
     var teachers by rememberSaveable { mutableStateOf(display.teacher) }
     var rooms by rememberSaveable { mutableStateOf(display.room) }
-    var tests by rememberSaveable { mutableStateOf(display.showExams) }
+    var tests by rememberSaveable { mutableStateOf(examOnly || display.showExams) }
     var message by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var pending by rememberSaveable { mutableStateOf<String?>(null) }
     val weekTitle = if (week.week < 1) "第0周 · 未开学" else "第${week.week}周"
-    val full = !image && semester
+    val full = examOnly || (!image && semester)
     val mime = if (image) "image/png" else "text/calendar"
     val directory = remember { File(context.cacheDir, "schedule-share") }
     val name = table.name.replace(Regex("[^a-zA-Z0-9一-龥_-]"), "_").take(50) +
-        (if (full) "_全学期" else "_$weekTitle") + if (image) ".png" else ".ics"
+        (if(examOnly) "_考试安排" else if (full) "_全学期" else "_$weekTitle") + if (image) ".png" else ".ics"
     val result by key(image, full, teachers, rooms, tests, week, exams) {
         produceState<Result<ExportFile>?>(null) {
             message = ""
@@ -62,7 +62,7 @@ internal fun ShareScreen(table: Timetable, week: WeekSchedule, exams: List<Exam>
                     directory.listFiles()?.filter { it.lastModified() < System.currentTimeMillis()-86400000L }
                         ?.forEach { it.delete() }
                     val file = File(directory, UUID.randomUUID().toString() + "-" + name)
-                    if (image) file.outputStream().buffered().use { writePoster(it, table.name, week, events, display) }
+                    if (image) file.outputStream().buffered().use { if(examOnly) examPoster(it,table.name,exams.orEmpty(),rooms) else writePoster(it, table.name, week, events, display) }
                     else file.writeText(calendarText(table.id, table.name, events))
                     ensureActive()
                     val preview = if (image) BitmapFactory.decodeFile(file.path,
@@ -95,31 +95,33 @@ internal fun ShareScreen(table: Timetable, week: WeekSchedule, exams: List<Exam>
     val enabled = !saving && output != null && (image || output.count > 0)
     BackHandler { if (!saving) close() }
     Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().padding(16.dp)) {
-        PageTitle("分享课表", close, !saving)
+        PageTitle(if(examOnly) "分享考试" else "分享课表", close, !saving)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(table.name, style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FilterChip(image, { image = true }, { Text("高清图片") })
                 FilterChip(!image, { image = false }, { Text("ICS 日历") })
             }
-            if (!image) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (!image && !examOnly) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FilterChip(semester, { semester = true }, { Text("整个学期") })
                 FilterChip(!semester, { semester = false }, { Text(weekTitle) })
             }
-            Text(if (full) "${week.term.startsOn} 至 ${week.term.endsOn}" else "$weekTitle · ${week.monday} 至 ${week.monday.plusDays(6)}")
+            if(!examOnly) Text(if (full) "${week.term.startsOn} 至 ${week.term.endsOn}" else "$weekTitle · ${week.monday} 至 ${week.monday.plusDays(6)}")
             Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(rooms, { rooms = it }); Text("教室")
+                if(!examOnly) {
                 Checkbox(teachers, { teachers = it }); Text("教师")
                 Checkbox(tests && exams != null, { tests = it }, enabled = exams != null); Text("考试")
+                }
             }
-            Text("含周末和实际调补课，不含个人备注、座号和背景照片。", style = MaterialTheme.typography.bodySmall)
+            if(examOnly) Text("导出当前筛选结果，不含座位号和个人备注。") else Text("含周末和实际调补课，不含个人备注、座号和背景照片。", style = MaterialTheme.typography.bodySmall)
             if (exams == null) Text("考试表读取失败，仅导出课程", color = MaterialTheme.colorScheme.error)
-            else if (tests && exams.any { it.timed() == null }) Text("时间未确定的考试无法导出")
+            else if (!image && tests && exams.any { it.timed() == null }) Text("时间未确定的考试无法导出")
             when {
                 result == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 output == null -> Text("生成失败，请检查课表与设备存储空间")
                 else -> {
-                    Text("${output.count - output.exams} 次课 · ${output.exams} 场考试" +
+                    if(examOnly) Text("${if(image) exams.orEmpty().size else output.count} 场考试") else Text("${output.count - output.exams} 次课 · ${output.exams} 场考试" +
                         if (image) " · PNG 宽 2160 像素" else " · 武汉时间")
                     output.preview?.let { Image(it, "课表图片预览", Modifier.fillMaxWidth().aspectRatio(it.width.toFloat()/it.height)) }
                     if (!image) Text(if (output.count == 0) "所选范围内没有可导出的日程" else "保存后可用系统日历打开。文件不包含提醒。")
@@ -141,7 +143,7 @@ internal fun ShareScreen(table: Timetable, week: WeekSchedule, exams: List<Exam>
                         clipData = ClipData.newUri(context.contentResolver, name, uri)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
-                    context.startActivity(Intent.createChooser(intent, "分享课表"))
+                    context.startActivity(Intent.createChooser(intent, if(examOnly) "分享考试" else "分享课表"))
                 }.onFailure { message = "无法打开分享菜单，请先保存到文件" }
             }, Modifier.weight(1f), enabled = enabled) { Text("系统分享") }
         }

@@ -127,7 +127,11 @@ internal fun Diagnostics(launch:(Intent)->Unit,refresh:Int) {
         OutlinedButton({c.testAlarm();result="已安排一分钟后测试"},enabled=test) { Text("定时测试") }
         Button({c.scheduleNotices();result="已请求重新安排"}) { Text("重新安排所有提醒") }
     }
-    if(result.isNotBlank()) Text(result)
+    if(result.isNotBlank() && !result.startsWith("已安排")) Text(result)
+    key(version) {
+        if(d.contains("testing")) Text("等待定时测试 · 预计 "+stamp("testing"))
+        else if(d.contains("tested")) Text("最近触发测试 · "+stamp("tested"))
+    }
     var expanded by remember { mutableStateOf(false) }
     TextButton({expanded=!expanded}) {Text(if(expanded) "收起记录" else "最近调度记录")}
     if(expanded) key(version) {Text(d.getString("log",null) ?: "暂无记录")}

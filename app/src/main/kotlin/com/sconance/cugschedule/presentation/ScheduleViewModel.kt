@@ -225,7 +225,7 @@ class ScheduleViewModel(
             val catalog = repository.catalog()
             val selected = when {
                 edit is TableEdit.Create || edit is TableEdit.Copy -> result.id
-                catalog.tables.any { it.id == old.activeTableId } -> old.activeTableId
+                catalog.tables.any { it.id == old.activeTableId && !it.archived } -> old.activeTableId
                 else -> catalog.defaultId
             }
             val next = old.copy(catalog = catalog, terms = catalog.tables.map { it.term }, tableResult = result)

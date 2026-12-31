@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Sconance/CUG-Schedule/releases/download/v0.4.0-beta.5/CUG-Schedule-v0.4.0-beta.5.apk"><strong>下载 Beta 5</strong></a> ·
+  <a href="https://github.com/Sconance/CUG-Schedule/releases/download/v0.4.0-beta.6/CUG-Schedule-v0.4.0-beta.6.apk"><strong>下载 Beta 6</strong></a> ·
   <a href="https://github.com/Sconance/CUG-Schedule/releases">版本发布</a> ·
   <a href="#快速上手">快速上手</a> ·
   <a href="docs/import.md">导入指南</a> ·
@@ -46,7 +46,7 @@
 
 ## 快速上手
 
-[下载 CUG 课程表 Beta 5](https://github.com/Sconance/CUG-Schedule/releases/tag/v0.4.0-beta.5)，在 Android 8.0 及以上设备打开 APK 安装。
+[下载 CUG 课程表 Beta 6](https://github.com/Sconance/CUG-Schedule/releases/tag/v0.4.0-beta.6)，在 Android 8.0 及以上设备打开 APK 安装。
 
 1. 打开 **课表右上角 ⋮ → 导入与同步 → 教务课表导入 / 同步**，在应用内登录地大信息门户。
 2. 从门户进入 **教务管理 → 学生个人课表**，选好学年和学期，以表格视图查询，点击 **导入当前课表**。

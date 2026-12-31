@@ -25,13 +25,16 @@ internal data class Rules(val values: Map<String, String>) {
     fun on(k: String) = this[k] == "1"
     fun offsets(k: String) = this[k].split(",").mapNotNull { it.toLongOrNull() }.filter { it in 0..10080 }.distinct()
     val enabled get() = channels.keys.any(::on)
+    fun paused(day:LocalDate) = this["pauseStart"].isNotEmpty() &&
+        day.toString() in this["pauseStart"]..this["pauseEnd"]
     fun scope(k: String, id: String) = this[k].ifBlank { id }.split(",").toSet()
 }
 internal fun Context.rules() = Rules(noticePrefs().all.mapValues { it.value.toString() })
 internal fun overrideKey(table: String, course: String) = "course.$table.$course"
 internal data class Entry(val kind: String, val name: String, val start: LocalDateTime, val end: LocalDateTime,
-                          val facts: Map<String,String>, val override: String = "", val periods: Int = 0, val source:String="", val course:String="") {
-    val id = UUID.nameUUIDFromBytes(listOf(kind,name.trim(),start,end,facts["课程代码"].orEmpty(),facts["教学班"].orEmpty()).toString().toByteArray()).toString()
+                          val facts: Map<String,String>, val override: String = "", val periods: Int = 0, val source:String="", val course:String="", val semester:String="") {
+    val legacyId = UUID.nameUUIDFromBytes(listOf(kind,name.trim(),start,end,facts["课程代码"].orEmpty(),facts["教学班"].orEmpty()).toString().toByteArray()).toString()
+    val id = UUID.nameUUIDFromBytes(listOf(kind,name.trim(),start,end,facts["校区"],facts["教师"],facts["考试名称"]).toString().toByteArray()).toString()
     fun fields(now: LocalDateTime) = facts + mapOf("课程名称" to name, "日期" to start.toLocalDate().toString(),
         "开始时间" to start.toLocalTime().toString(), "结束时间" to end.toLocalTime().toString(),
         "距离上课时间" to left(now,start))
@@ -62,14 +65,15 @@ internal fun ExamTable.events() = rows.mapNotNull { e ->
     Entry(EXAM,e.name,t.date.atTime(t.start),t.date.atTime(t.end), mapOf("考场" to f["cdmc"].orEmpty(),
         "座位号" to f["zwh"].orEmpty(), "校区" to f["cdxqmc"].orEmpty().ifBlank { f["xqmc"].orEmpty() },
         "考试名称" to f["ksmc"].orEmpty(), "考试方式" to f["ksfs"].orEmpty(), "备注" to f["ksbz"].orEmpty(),
-        "课程代码" to f["kch"].orEmpty(),"教学班" to f["jxbmc"].orEmpty()),source=id)
+        "课程代码" to f["kch"].orEmpty(),"教学班" to f["jxbmc"].orEmpty()),source=id,semester=e.term)
 }
 internal data class Agenda(val items: List<Entry>,val exams: List<ExamTable>,val courses: List<Course>)
 internal suspend fun Context.agenda(r: Rules, table: String? = null, window: LocalDate? = null, horizon: Long = 8): Agenda {
     val repo = widgetRepository(this)
     val catalog = repo.catalog()
-    val ids = table?.let { setOf(it) } ?: r.scope("tables",catalog.defaultId.orEmpty())
-    val books = ExamBook(this).read(catalog.tables)
+    val ids = table?.let { setOf(it) } ?: r.scope("tables",catalog.defaultId.orEmpty()) -
+        catalog.tables.filter { it.archived }.map { it.id }.toSet()
+    val books = ExamBook(this).read(catalog.tables).filterNot { it.archived }
     val exams = books.filter { b -> if (table==null && r["books"].isNotBlank()) b.id in r.scope("books","")
         else b.targets.any { it in ids } }.flatMap { it.events() }
     val courses = mutableListOf<Course>()
@@ -100,9 +104,9 @@ internal fun List<Entry>.countdown(r: Rules, now: LocalDateTime): Entry? {
     val next = exams.filter { it.start>now }.minByOrNull { it.start } ?: return null
     val limit=r["limit"].toLongOrNull() ?: 7L
     if (next.start>now.plusDays(limit.coerceIn(1,365))) return null
-    if (!r.on("before") && exams.none { it.end<=now && it.end>=next.start.minusDays(45) &&
+    if (!r.on("before") && exams.none { it.end<=now && (if(next.semester.isNotBlank() && !next.semester.contains("null")) it.semester==next.semester else it.end>=next.start.minusDays(45)) &&
             (it.source==next.source || r.on("mergeSeries")) }) return null
-    return next.takeUnless { r["dismiss"]==it.id }
+    return next.takeUnless { r["dismiss"]==it.id || r["dismiss"]==it.legacyId }
 }
 internal fun List<Entry>.planned(r:Rules, history:Map<String,*>, zone:ZoneId=ZoneId.systemDefault()):List<Alert> {
     val later=filter { r.on(it.kind) && r[it.override]!="off" }.mapNotNull { e ->
@@ -111,7 +115,7 @@ internal fun List<Entry>.planned(r:Rules, history:Map<String,*>, zone:ZoneId=Zon
         }
     }.distinctBy { it.event.id }.associateBy { it.event.id }
     return (alerts(r).filter { a -> later[a.event.id]?.let { a.at>it.at } ?: true } + later.values)
-        .filter { "skip/"+it.event.id !in history && it.key !in history && it.at<=it.event.start }
+        .filter { !r.paused(it.at.toLocalDate()) && "skip/"+it.event.id !in history && "skip/"+it.event.legacyId !in history && it.key !in history && it.event.legacyId+"@"+it.at !in history && it.at<=it.event.start }
         .sortedBy { it.at }
 }
 internal fun Alert.timely(now:LocalDateTime) = at<=now && now<event.end &&

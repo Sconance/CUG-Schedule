@@ -49,9 +49,7 @@ internal fun TableSettings(state: ScheduleUiState, table: Timetable,
     var discard by remember { mutableStateOf(false) }
     fun requestClose() { if (!saving) { if (dirty) discard = true else close() } }
     BackHandler { requestClose() }
-    if (discard) AlertDialog(onDismissRequest = { discard = false }, title = { Text("放弃未保存的修改？") },
-        confirmButton = { TextButton(close) { Text("放弃修改") } },
-        dismissButton = { TextButton({ discard = false }) { Text("继续编辑") } })
+    ExitConfirmation(discard,{discard=false},close)
     Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().imePadding().padding(18.dp)) {
         PageTitle(if (semesterOnly) "当前学期设置" else "课表详情", ::requestClose, !saving) {
             if (!semesterOnly) TextButton(openTable, enabled = !saving && !dirty) { Text("打开课表") }

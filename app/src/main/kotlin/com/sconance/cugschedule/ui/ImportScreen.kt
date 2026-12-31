@@ -77,7 +77,7 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
         val course=link.getStringExtra("course").orEmpty()
         if(course.isEmpty()) {
             val entry=lists.getOrNull()?.find { it.id==origin }
-            initialExam=entry?.rows?.firstOrNull { row -> entry.copy(rows=listOf(row)).events().firstOrNull()?.id==event }
+            initialExam=entry?.rows?.firstOrNull { row -> entry.copy(rows=listOf(row)).events().firstOrNull()?.let { it.id==event || it.legacyId==event }==true }
             if(initialExam==null) missing() else { linked=true;exams=true }
         } else {
             val week=(state.content as? WeekContent.Ready)?.schedule ?: return@LaunchedEffect
@@ -218,7 +218,7 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
             val ready = (state.content as? WeekContent.Ready)?.schedule
             if (sharing && active != null && ready != null) {
                 val linked = remember(lists, active.id) {
-                    lists.getOrNull()?.filter { active.id in it.targets }?.flatMap { it.rows }?.distinct()
+                    lists.getOrNull()?.filter { !it.archived && active.id in it.targets }?.flatMap { it.rows }?.distinct()
                 }
                 PageMotion(Modifier.fillMaxSize()) { ShareScreen(active, ready, linked) { sharing = false } }
                 return
@@ -243,7 +243,7 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
                     byMonday[week.monday].orEmpty()
                 }, manageExams = { exams = true },
                     inspectExam = { initialExam = it; exams = true },
-                    hasLinkedExams = byMonday.isNotEmpty(),
+                    hasLinkedExams = byMonday.isNotEmpty(), allExams=remember(byMonday){byMonday.values.flatten()},
                     quickImport = { hub = true },
                     quickTables = { openTables() },
                     editSemester = { send(ScheduleAction.ClearTableResult); semester = true },
@@ -263,7 +263,7 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
 
 @Composable
 private fun TargetScreen(state: ScheduleUiState, close: () -> Unit, school: Boolean, preview: (ImportTarget) -> Unit) {
-    val tables = state.catalog.tables
+    val tables = state.catalog.tables.filterNot { it.archived }
     var id by rememberSaveable { mutableStateOf(state.activeTableId) }
     var name by rememberSaveable { mutableStateOf("") }
     val defaultDate = LocalUpdates.current.semester.start
@@ -336,6 +336,7 @@ private fun PreviewScreen(plan: ImportPreview, back: () -> Unit, send: (Schedule
     var include by remember(plan) { mutableStateOf(false) }
     var choice by remember(plan) { mutableStateOf(SyncChoice()) }
     val flagged = remember(plan) { plan.revisions.filter { it.conflicts.isNotEmpty() }.map { it.before.id }.toSet() }
+    var duplicatesOpen by remember(plan) { mutableStateOf(false) }
     val additions = plan.lessons.size
     val conflicts = remember(plan) {
         flagged.size + plan.conflicting.size
@@ -357,8 +358,7 @@ private fun PreviewScreen(plan: ImportPreview, back: () -> Unit, send: (Schedule
                 Pick("更新 · ${change.after.name}", id, choice.updates, include || id !in flagged) {
                     choice = choice.copy(updates = it)
                 }
-                Text("本地  " + change.before.details.name + " · " + change.before.details.summary())
-                Text("教务  " + change.after.summary())
+                change.diffLines().forEach { Text(it) }
                 change.conflicts.forEach {
                     Text("冲突 · " + it.incoming.label() + "\n与 " + it.other.label(),
                         color = MaterialTheme.colorScheme.error)
@@ -388,7 +388,8 @@ private fun PreviewScreen(plan: ImportPreview, back: () -> Unit, send: (Schedule
             items(plan.lessons) {
                 Text((if (!include && it in plan.conflicting) "跳过 · " else "") + it.label())
             }
-            items(plan.duplicates) { Text("重复，跳过 · " + it.label()) }
+            if(plan.duplicates.isNotEmpty()) item { TextButton({ duplicatesOpen=!duplicatesOpen }) { Text("重复课次 · ${plan.duplicates.size} "+if(duplicatesOpen)"收起" else "展开") } }
+            if(duplicatesOpen) items(plan.duplicates) { Text("重复，跳过 · " + it.label()) }
         }
         if (conflicts > 0) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Checkbox(include, {
@@ -406,6 +407,33 @@ private fun PreviewScreen(plan: ImportPreview, back: () -> Unit, send: (Schedule
             enabled = count > 0 || choice != SyncChoice(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text(if (choice.removals.isEmpty()) "确认导入" else "确认导入并删除 ${choice.removals.size} 门课")
         }
+    }
+}
+
+internal fun Revision.diffLines():List<String> = buildList {
+    val old=before.details
+    fun diff(label:String,a:String?,b:String?) {
+        if(a!=b) add("$label  "+a.orEmpty().ifBlank { "未填" }+" → "+b.orEmpty().ifBlank { "未填" })
+    }
+    diff("课程名称",old.name,after.name)
+    diff("教师",old.teacher,after.teacher)
+    diff("学分",old.info.credits,after.info.credits)
+    diff("课程代码",old.info.code,after.info.code)
+    diff("教学班",old.info.teachingClass,after.info.teachingClass)
+    diff("考核方式",old.info.assessment,after.info.assessment)
+    diff("备注",old.info.notes,after.info.notes)
+    val a=old.meetings.filterNot { it in after.meetings }
+    val b=after.meetings.filterNot { it in old.meetings }
+    fun Meeting.timeText()="周"+"一二三四五六日"[day.value-1]+" "+fixed.label(firstPeriod,lastPeriod)
+    fun Meeting.full()=timeText()+" · "+weeks.compactWeeks()+"周 · "+(campus?.label() ?: "跟随课表")+" "+room.orEmpty()
+    if(a.size==1 && b.size==1) {
+        val x=a.first();val y=b.first()
+        diff("上课时间",x.timeText(),y.timeText())
+        diff("周次",x.weeks.compactWeeks(),y.weeks.compactWeeks())
+        diff("教室",x.room,y.room)
+        diff("校区",x.campus?.label() ?: "跟随课表",y.campus?.label() ?: "跟随课表")
+    } else {
+        a.forEach { add("原安排  "+it.full()) };b.forEach { add("新安排  "+it.full()) }
     }
 }
 

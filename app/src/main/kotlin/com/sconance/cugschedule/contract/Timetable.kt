@@ -2,7 +2,7 @@ package com.sconance.cugschedule.contract
 
 import java.time.LocalDate
 
-data class Timetable(val name: String, val term: Term, val campus: Campus) {
+data class Timetable(val name: String, val term: Term, val campus: Campus, val archived:Boolean=false) {
     val id: String get() = term.timetableId
 }
 
@@ -35,6 +35,8 @@ sealed interface TableEdit {
     data class Rename(val id: String, val name: String) : TableEdit
     data class Copy(val id: String, val name: String) : TableEdit
     data class Delete(val id: String) : TableEdit
+    data class Archive(val id:String,val archived:Boolean):TableEdit
+    data class Move(val id:String,val direction:Int):TableEdit
     data class SetDefault(val id: String) : TableEdit
 }
 

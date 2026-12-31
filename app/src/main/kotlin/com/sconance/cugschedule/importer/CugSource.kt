@@ -52,7 +52,9 @@ internal const val GRID_SCRIPT = """
       notes:detail('备注','课程备注','教学班备注','上课备注'),
       pending:style.color==='rgb(255, 0, 0)' || style.fontStyle==='italic'});
   }
-  return {rows:rows, other:/其[它他]课程[：:]\s*\S/.test(grid.innerText)};
+  const heading = (grid.parentElement?.innerText || '').slice(0,350);
+  const term = heading.match(/(20\d\d)\s*[-—至]\s*20\d\d\s*学年\s*第?\s*([12一二])\s*学期/);
+  return {semester:term ? term[1]+'-'+term[2] : '',rows:rows, other:/其[它他]课程[：:]\s*\S/.test(grid.innerText)};
 })(document, 0)
 """
 
@@ -63,6 +65,12 @@ class CugSource(private val json: String) : ScheduleSource {
     override fun parse(table: Timetable): ParsedSchedule {
         if (json.length > MAX_BYTES) throw ImportError("课表过大")
         val grid = JSONObject(json)
+        val school=grid.optString("semester").replace('一','1').replace('二','2')
+        val start=table.term.startDate
+        val year=if(start.monthValue>=8) start.year else start.year-1
+        val half=if(start.monthValue in 2..7) 2 else 1
+        if(school.matches(Regex("20[0-9]{2}-[12]")) && school!="$year-$half")
+            throw ImportError("教务学期与目标课表不一致，请核对教务查询结果和开学日期，或新建课表导入")
         val rows = grid.getJSONArray("rows")
         if (rows.length() == 0) throw ImportError("请查询目标学期并切换到表格视图")
         val lessons = mutableListOf<ImportedLesson>()

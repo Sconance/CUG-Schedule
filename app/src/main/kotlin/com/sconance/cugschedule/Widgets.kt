@@ -8,6 +8,7 @@ import android.content.*
 import android.os.Bundle
 import android.widget.RemoteViews
 import androidx.core.content.edit
+import androidx.core.net.toUri
 import com.sconance.cugschedule.data.*
 import com.sconance.cugschedule.contract.WeekSchedule
 import com.sconance.cugschedule.ui.*
@@ -90,9 +91,13 @@ internal enum class WidgetKind(val provider: Class<*>) {
 internal data class WidgetStyle(val table: String?, val color: Int, val alpha: Int, val radius: Int,
                                val font: Int = 100, val days: Int = 3, val times: Boolean = false,
                                val mode: Int = 2, val fields: Int = 3, val hide: Boolean = false, val tomorrow: Boolean = false,
-                               val books:Set<String>?=null, val room:Boolean=true,val seat:Boolean=true) {
+                               val books:Set<String>?=null, val room:Boolean=true,val seat:Boolean=true,
+                               val darkAuto:Boolean=false,val weight:Int=1,val mixed:Boolean=false) {
+    fun themed(dark:Boolean)=if(!darkAuto) this else copy(color=if(dark) 0xff192337.toInt() else android.graphics.Color.WHITE)
+
     fun save(context: Context, id: Int) {
         context.getSharedPreferences("widget-$id", 0).edit {
+            putBoolean("darkAuto",darkAuto).putInt("weight",weight).putBoolean("mixed",mixed)
             putStringSet("books",books).putBoolean("room",room).putBoolean("seat",seat)
             putInt("mode",mode).putInt("fields",fields).putBoolean("hide",hide).putBoolean("tomorrow",tomorrow)
             putInt("font", font).putInt("days", days).putBoolean("times", times).remove("page")
@@ -107,7 +112,7 @@ internal fun widgetStyle(context: Context, id: Int) = context.getSharedPreferenc
     WidgetStyle(getString("table", null), getInt("color", android.graphics.Color.WHITE), getInt("alpha", 92), getInt("radius", 18),
         getInt("font", 100).coerceIn(80, 120), getInt("days", 3).coerceIn(1, 7), getBoolean("times", false),
         getInt("mode",2),getInt("fields",3),getBoolean("hide",false),getBoolean("tomorrow",false),
-        getStringSet("books",null),getBoolean("room",true),getBoolean("seat",true))
+        getStringSet("books",null),getBoolean("room",true),getBoolean("seat",true),getBoolean("darkAuto",false),getInt("weight",1),getBoolean("mixed",false))
 }
 
 internal fun widgetSize(options: Bundle, landscape: Boolean): Pair<Int, Int> {
@@ -117,7 +122,7 @@ internal fun widgetSize(options: Bundle, landscape: Boolean): Pair<Int, Int> {
 }
 
 internal fun List<ExamTable>.nextExam(id:String?,now:LocalDateTime,style:WidgetStyle):Entry? =
-    filter { b -> style.books?.contains(b.id) ?: (id in b.targets) }
+    filter { b -> !b.archived && (style.books?.contains(b.id) ?: (id in b.targets)) }
         .flatMap { it.events() }.filter { it.start>now }.minByOrNull { it.start }
 
 internal fun WeekSchedule.following(kind:WidgetKind,style:WidgetStyle,now:LocalDateTime):WeekSchedule? {
@@ -155,9 +160,13 @@ private suspend fun updateWidgets(context: Context, only: Int?) {
     val future=mutableMapOf<String,WeekSchedule?>()
     for ((id, kind) in installed) runCatching {
         if (only != null && id != only) return@runCatching
-        val style = widgetStyle(context, id)
-        val table = catalog.tables.find { it.id == (style.table ?: catalog.defaultId) }
-        val week = table?.let { weeks.getOrPut(it.id) { repo.loadWeek(it.term.id, it.term.displayWeek(day)) } }
+        val style = widgetStyle(context,id).themed(context.resources.configuration.uiMode and 48 == 32)
+        val page = context.getSharedPreferences("widget-$id", 0).run {
+            if (getString("pageDate", null) == day.toString()) getInt("page", 0) else 0
+        }
+        val table = catalog.tables.find { !it.archived && it.id == (style.table ?: catalog.defaultId) }
+        val base = table?.let { weeks.getOrPut(it.id) { repo.loadWeek(it.term.id, it.term.displayWeek(day)) } }
+        val week=if(kind==WidgetKind.WEEK && base!=null && page!=0) base.forPage((base.week+page).coerceIn(base.term.browsingWeeks)) else base
         val display = displays.getOrPut(table?.id.orEmpty()) {
             context.getSharedPreferences("display-${table?.id}",0).options().resolved(week?.courses.orEmpty())
         }
@@ -176,21 +185,24 @@ private suspend fun updateWidgets(context: Context, only: Int?) {
         val futureKey=table?.id+":"+kind.name+":"+style.tomorrow
         if(futureKey !in future) future[futureKey]=week?.following(kind,style,now)
         val upcoming=future[futureKey]
-        val page = context.getSharedPreferences("widget-$id", 0).run {
-            if (getString("pageDate", null) == day.toString()) getInt("page", 0) else 0
-        }
         var pages = 1
         val hits = mutableListOf<WidgetHit>()
+        val mixed=if(style.mixed && table!=null) books.filter { !it.archived && table.id in it.targets }
+            .flatMap { it.events() }.distinctBy { it.id } else emptyList()
+        if(dynamic) mixed.filter { it.start.toLocalDate()==day }.forEach { e ->
+            if(e.start>now) next=minOf(next,e.start)
+            if(e.end>now) next=minOf(next,e.end)
+        }
         val exam = if (kind==WidgetKind.EXAMS) books.nextExam(table?.id,now,style) else null
         if(exam!=null) next=minOf(next,exam.start,now.plusMinutes(if(exam.start<=now.plusHours(1)) 1 else 15))
         val boundary=if(dynamic) week?.lessons?.filter { it.date==day }?.map { l->
             week.timeOf(l)?.let { t -> when { now.toLocalTime()<t.start -> 0; now.toLocalTime()<t.end -> 1; else -> 2 } }
         } else null
         val signature=listOf(kind,style,table,week?.lessons,upcoming?.lessons,day,display.colors,w,h,page,boundary,
-            exam,exam?.let { left(now,it.start) }).hashCode()
+            mixed,mixed.map { if(now<it.start) 0 else if(now<it.end) 1 else 2 },exam,exam?.let { left(now,it.start) }).hashCode()
         if(fingerprints[id]==signature && only==null) return@runCatching
         val result = drawScheduleWidget(kind, week, now, display, style, w, h, context.resources.displayMetrics.density,
-            table?.name, upcoming, page,exam,hits) { pages = it }
+            table?.name, upcoming, page,exam,hits,mixed) { pages = it }
         val views = RemoteViews(context.packageName, R.layout.schedule_widget)
         views.setImageViewBitmap(R.id.widget_image, result.first)
         views.setContentDescription(R.id.widget_image, result.second)
@@ -202,6 +214,17 @@ private suspend fun updateWidgets(context: Context, only: Int?) {
             views.setOnClickPendingIntent(R.id.widget_page, PendingIntent.getBroadcast(context, id, more,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         }
+        val weekNav=kind==WidgetKind.WEEK && w>=190
+        for((viewId,delta) in listOf(R.id.widget_prev to -1,R.id.widget_next to 1)) {
+            views.setViewVisibility(viewId,if(weekNav) android.view.View.VISIBLE else android.view.View.GONE)
+            if(weekNav) {
+                views.setTextColor(viewId,style.ink)
+                val turn=widgetRefresh(context).setAction(PAGE).putExtra("id",id).putExtra("next",(page+delta).coerceIn(-5200,5200))
+                    .setData("cugschedule://week/$id/$delta".toUri())
+                views.setOnClickPendingIntent(viewId,PendingIntent.getBroadcast(context,id,turn,
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            }
+        }
         views.setTextColor(R.id.widget_setup, style.ink)
         val settings = Intent(context, WidgetSettings::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
         views.setOnClickPendingIntent(R.id.widget_setup, PendingIntent.getActivity(context, id, settings,
@@ -210,7 +233,7 @@ private suspend fun updateWidgets(context: Context, only: Int?) {
             Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
         views.removeAllViews(R.id.widget_hits)
         val density=context.resources.displayMetrics.density
-        if(w>0 && h>0) hits.take(60).forEach { hit ->
+        if(w>0 && h>0) hits.forEach { hit ->
             val zone=RemoteViews(context.packageName,R.layout.widget_hit)
             fun px(value:Float)=(value.coerceAtLeast(0f)*density).toInt()
             zone.setViewPadding(R.id.hit_outer,px(hit.x),px(hit.y),px(w-hit.x-hit.w),px(h-hit.y-hit.h))

@@ -16,7 +16,7 @@ internal fun TimetableCatalog.encodeCatalog(): String {
         val t = table.term
         val row = JSONObject().put("name", table.name).put("campus", table.campus.name)
             .put("id", table.id).put("term", t.id).put("start", t.startDate.toString())
-            .put("count", t.weekCount)
+            .put("count", t.weekCount).put("archived",table.archived)
         t.calibratedMonday?.let { row.put("anchor", it.toString()) }
         rows.put(row)
     }
@@ -31,7 +31,7 @@ internal fun decodeCatalog(raw: String): TimetableCatalog {
         val term = Term(row.getString("term"), LocalDate.parse(row.getString("start")),
             row.getInt("count"), row.getString("id"),
             if (row.has("anchor")) LocalDate.parse(row.getString("anchor")) else null)
-        Timetable(row.getString("name"), term, Campus.valueOf(row.getString("campus")))
+        Timetable(row.getString("name"), term, Campus.valueOf(row.getString("campus")),row.optBoolean("archived",false))
     }, if (root.has("default")) root.getString("default") else null)
 }
 

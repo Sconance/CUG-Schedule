@@ -57,12 +57,17 @@ internal fun TableManager(state: ScheduleUiState, send: (ScheduleAction) -> Unit
         PageTitle("课表管理", { close(false) }, !busy) {
             FilledTonalButton({ choose(Operation.CREATE) }, enabled = !busy) { Text("＋ 新建") }
         }
-        Text("点课表切换，点编辑修改设置。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        var expanded by rememberSaveable { mutableStateOf(false) }
         if (state.catalog.tables.isEmpty()) Text("暂无课表，请新建或从教务导入。")
-        state.catalog.tables.forEach { table ->
+        listOf(false,true).forEach { archived ->
+        val group=state.catalog.tables.filter { it.archived==archived }
+        if(archived && group.isNotEmpty()) TextButton({ expanded=!expanded }) {
+            Text("历史课表 · ${group.size} "+if(expanded) "▴" else "▾")
+        }
+        if(!archived || expanded) group.forEachIndexed { i,table ->
             val selected = table.id == state.activeTableId
             val default = table.id == state.catalog.defaultId
-            Card(onClick = { send(ScheduleAction.SelectTable(table.id)); close(true) },
+            Card(onClick = { if(archived) expanded=true else { send(ScheduleAction.SelectTable(table.id)); close(true) } },
                 modifier = Modifier.fillMaxWidth(), enabled = !busy,
                 colors = CardDefaults.cardColors(containerColor = if (selected)
                     MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)) {
@@ -73,9 +78,20 @@ internal fun TableManager(state: ScheduleUiState, send: (ScheduleAction) -> Unit
                             if (selected) "当前" else "").filter { it.isNotBlank() }.joinToString(" · "))
                         Text("${table.term.startsOn} – ${table.term.endsOn}", style = MaterialTheme.typography.bodySmall)
                     }
-                    TextButton({ send(ScheduleAction.ClearTableResult); detailId = table.id; saved = false }, enabled = !busy) { Text("编辑") }
+                    if(!archived) TextButton({ send(ScheduleAction.ClearTableResult); detailId = table.id; saved = false }, enabled = !busy) { Text("编辑") }
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal=10.dp),horizontalArrangement=Arrangement.End) {
+                    if(group.size>1) {
+                        TextButton({send(ScheduleAction.EditTable(TableEdit.Move(table.id,-1)))},enabled=!busy && i>0){Text("上移")}
+                        TextButton({send(ScheduleAction.EditTable(TableEdit.Move(table.id,1)))},enabled=!busy && i<group.lastIndex){Text("下移")}
+                    }
+                    if(!default) TextButton({
+                        send(ScheduleAction.EditTable(TableEdit.Archive(table.id,!archived)))
+                    },enabled=!busy){Text(if(archived) "恢复归档" else "归档")}
+                    else Text("更换默认课表后可归档",Modifier.padding(12.dp),style=MaterialTheme.typography.bodySmall)
                 }
             }
+        }
         }
     }
     op?.let { action ->

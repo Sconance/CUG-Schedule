@@ -30,7 +30,7 @@ internal fun drawScheduleWidget(kind: WidgetKind, week: WeekSchedule?, now: Loca
                                 style: WidgetStyle, width: Int, height: Int, density: Float,
                                 title: String? = null, next: WeekSchedule? = null, page: Int = 0,
                                 exam: Entry? = null, hits: MutableList<WidgetHit>? = null,
-                                report: (Int) -> Unit = {}): Pair<Bitmap, String> {
+                                mixed:List<Entry> = emptyList(), report: (Int) -> Unit = {}): Pair<Bitmap, String> {
     val daily = kind == WidgetKind.TODAY || kind == WidgetKind.AGENDA
     val clock = style.times
     val w = (if (width > 0) width else if (kind == WidgetKind.TODAY) 140 else 300).coerceIn(104, 650).toFloat()
@@ -47,7 +47,7 @@ internal fun drawScheduleWidget(kind: WidgetKind, week: WeekSchedule?, now: Loca
     val ink = style.ink
     fun text(value: String, x: Float, y: Float, width: Float, size: Float, color: Int = ink, bold: Boolean = false) {
         if (width <= 0) return
-        pen.isFakeBoldText = bold
+        pen.isFakeBoldText = style.weight==2 || bold && style.weight==1
         pen.textSize = size
         val needed = pen.measureText(value)
         if (needed > width) pen.textSize = max(size * .84f, size * width / needed)
@@ -64,23 +64,32 @@ internal fun drawScheduleWidget(kind: WidgetKind, week: WeekSchedule?, now: Loca
         canvas.drawRoundRect(1f,1f,w-1,h-1,style.radius.toFloat(),style.radius.toFloat(),pen)
         pen.style=Paint.Style.FILL
     }
-    if (week == null && kind==WidgetKind.EXAMS) return drawScheduleWidget(kind,WeekSchedule(Term("empty",now.toLocalDate(),1),1,now.toLocalDate(),Campus.NANWANGSHAN,emptyList()),now,options,style,width,height,density,title,next,page,exam,hits,report)
+    if (week == null && kind==WidgetKind.EXAMS) return drawScheduleWidget(kind,WeekSchedule(Term("empty",now.toLocalDate(),1),1,now.toLocalDate(),Campus.NANWANGSHAN,emptyList()),now,options,style,width,height,density,title,next,page,exam,hits,mixed,report)
     if (week == null) {
         text("请选择课表", 12f, h / 2, w - 24, 13f)
         return bitmap to "请在小部件设置选择课表"
     }
     val today = now.toLocalDate()
-    val initial = week.widgetLessons(kind,now,style.days,next).filter { lesson ->
+    val testById=mixed.associateBy { "exam/"+it.id }
+    val testRows=testById.map { (id,e)->
+        Lesson(id,id,"考 · "+e.name,e.start.toLocalDate(),1,1,e.facts["考场"],null,
+            fixed=ClassTime(e.start.toLocalTime(),e.end.toLocalTime()))
+    }
+    fun withTests(w:WeekSchedule):WeekSchedule = if(testRows.isEmpty()) w else
+        w.copy(lessons=w.lessons+testRows.filter { it.date in w.days })
+    val current=withTests(week)
+    val following=next?.let(::withTests)
+    val initial = current.widgetLessons(kind,now,style.days,following).filter { lesson ->
         !style.hide || lesson.slot().time(week.campus)?.let { lesson.date.atTime(it.end)>now }==true
     }
     val tomorrow = style.tomorrow && initial.isEmpty() && kind in listOf(WidgetKind.TODAY,WidgetKind.CLOCK)
-    val rows = if(tomorrow) week.widgetLessons(WidgetKind.NEXT,now,2,next).filter { it.date==today.plusDays(1) } else initial
+    val rows = if(tomorrow) current.widgetLessons(WidgetKind.NEXT,now,2,following).filter { it.date==today.plusDays(1) } else initial
     fun details(l:Lesson) = listOfNotNull(l.room.takeIf { style.fields and 1!=0 },
         l.teacher.takeIf { style.fields and 4!=0 },
-        (l.campus ?: week.campus).label().takeIf { style.fields and 8!=0 }).joinToString(" · ")
+        (testById[l.courseId]?.facts?.get("校区") ?: (l.campus ?: week.campus).label()).takeIf { style.fields and 8!=0 }).joinToString(" · ")
     fun range(l:Lesson) = if(style.fields and 2==0) "" else l.slot().time(week.campus)?.let { "${it.start}–${it.end}" }.orEmpty()
     fun hit(x:Float,y:Float,width:Float,height:Float,l:Lesson) {
-        if(hits!=null) l.entry(week)?.let { hits.add(WidgetHit(x,y,width,height,it)) }
+        if(hits!=null) (testById[l.courseId] ?: l.entry(week))?.let { hits.add(WidgetHit(x,y,width,height,it)) }
     }
     val date = "${today.monthValue}/${today.dayOfMonth} 周${"一二三四五六日"[today.dayOfWeek.value - 1]}"
     val heading = if (kind == WidgetKind.WEEK) when {
@@ -89,11 +98,11 @@ internal fun drawScheduleWidget(kind: WidgetKind, week: WeekSchedule?, now: Loca
         else -> "第${week.week}周"
     } else if(tomorrow) "明天" else date
     val description = heading + rows.joinToString("；") { "${it.date} ${it.name} ${range(it)} ${details(it)}" }
-    fun accent(lesson: Lesson) = if(style.mode==0) ink else options.colors[lesson.courseId] ?: 0xff4274da.toInt()
+    fun accent(lesson: Lesson) = if(lesson.courseId in testById) 0xffb93552.toInt() else if(style.mode==0) ink else options.colors[lesson.courseId] ?: 0xff4274da.toInt()
     val zoom = style.font / 100f
     fun header(pages: Int) {
         report(pages)
-        val right = w - if (pages > 1) 83 else 40
+        val right = w - if(kind==WidgetKind.WEEK && w>=190) 112 else if (pages > 1) 83 else 40
         if (right > 150) {
             text(title ?: "课程表", 12f, 21f, right - 92, 12f * zoom, bold = true)
             text(heading, right - 75, 21f, 75f, 11f * zoom)
@@ -176,15 +185,25 @@ internal fun drawScheduleWidget(kind: WidgetKind, week: WeekSchedule?, now: Loca
                 } else {
                     val size = min(zoom, step / 43)
                     box(x + 4, y + 3, 3f, step - 6, color, 1.5f)
-                    text(lesson.name, x + 12, y + step * .32f, widthPerDay - 15, 12f * size, bold = true)
-                    text(room, x + 12, y + step * .61f, widthPerDay - 15, 10f * size)
-                    text(range, x + 12, y + step * .89f, widthPerDay - 15, min(10f * size, (widthPerDay - 15) / 6.5f))
+                    val usable=widthPerDay-15
+                    pen.textSize=12f*size
+                    val cut=pen.breakText(lesson.name,true,usable-1,null)
+                    val wrap=cut in 1 until lesson.name.length && (step>=56f*size || range.isBlank() || room.isBlank())
+                    val detail=if(wrap && room.isNotBlank() && range.isNotBlank()) listOf(room,range) else listOf(room,range).filter { it.isNotBlank() }
+                    val count=1+detail.size+if(wrap) 1 else 0
+                    val rowHeight=(step-5)/count
+                    val fs=min(12*size,rowHeight*.86f)
+                    text(if(wrap) lesson.name.take(cut) else lesson.name,x+12,y+rowHeight*.85f+2,usable,fs,bold=true)
+                    if(wrap) text(lesson.name.drop(cut),x+12,y+rowHeight*1.85f+2,usable,fs,bold=true)
+                    detail.forEachIndexed { j,v->
+                        text(v,x+12,y+2+rowHeight*(j+if(wrap) 2.85f else 1.85f),usable,min(10*size,rowHeight*.82f))
+                    }
                 }
             }
         }
     } else {
         header(1)
-        val grid = com.sconance.cugschedule.ui.ExamGrid(week, emptyList(), week.days.keys.toList())
+        val grid = com.sconance.cugschedule.ui.ExamGrid(current, emptyList(), current.days.keys.toList())
         val left = if (clock) 35f else 19f
         val col = (w - left - 7) / 7
         val periods = week.gridPeriods(today)
@@ -218,7 +237,7 @@ internal fun drawScheduleWidget(kind: WidgetKind, week: WeekSchedule?, now: Loca
                 for (line in 0 until lines) {
                     if (rest.isEmpty()) break
                     pen.textSize = size
-                    pen.isFakeBoldText = false
+                    pen.isFakeBoldText = style.weight==2
                     val n = if (line == lines - 1) rest.length else pen.breakText(rest, true, max(1f, span - 4), null).coerceAtLeast(1)
                     text(rest.take(n), start + 2, y + 2 + (line + 1) * (size + 1), span - 4, size, fg)
                     rest = rest.drop(n)

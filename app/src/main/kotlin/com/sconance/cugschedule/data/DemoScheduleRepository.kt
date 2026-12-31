@@ -132,6 +132,8 @@ class DemoScheduleRepository(
             is TableEdit.Copy -> edit.id
             is TableEdit.Rename -> edit.id
             is TableEdit.Delete -> edit.id
+            is TableEdit.Archive -> edit.id
+            is TableEdit.Move -> edit.id
             is TableEdit.SetDefault -> edit.id
         }
         val source = tables.find { it.id == sourceId }
@@ -166,7 +168,7 @@ class DemoScheduleRepository(
                             term.weekOn(it.date) == null || it.time(edit.campus) == null
                         } || course.hasConflict(term, edit.campus)) return TableResult.Failed(TableIssue.ADJUSTMENT)
                 }
-                val updated = old.copy(name = name ?: old.name, term = term, campus = edit.campus)
+                val updated = old.copy(archived=old.archived && !edit.makeDefault,name = name ?: old.name, term = term, campus = edit.campus)
                 publish(TimetableCatalog(tables.map { if (it.id == old.id) updated else it },
                     if (edit.makeDefault) old.id else data.defaultId))
             }
@@ -192,12 +194,25 @@ class DemoScheduleRepository(
             is TableEdit.Rename -> publish(data.copy(tables = tables.map {
                 if (it.id == edit.id) it.copy(name = requireNotNull(name)) else it
             }))
-            is TableEdit.SetDefault -> publish(data.copy(defaultId = edit.id))
+            is TableEdit.Archive -> {
+                if(edit.archived && data.defaultId==edit.id) return TableResult.Failed(TableIssue.NOT_FOUND)
+                publish(data.copy(tables=tables.map { if(it.id==edit.id) it.copy(archived=edit.archived) else it }))
+            }
+            is TableEdit.Move -> {
+                val group=tables.filter { it.archived==source?.archived }
+                val other=group.getOrNull(group.indexOf(source)+edit.direction)
+                if(other!=null) publish(data.copy(tables=tables.map {
+                    when(it.id) { edit.id -> other; other.id -> requireNotNull(source); else -> it }
+                }))
+            }
+            is TableEdit.SetDefault -> publish(data.copy(defaultId = edit.id,tables=tables.map {
+                if(it.id==edit.id) it.copy(archived=false) else it
+            }))
             is TableEdit.Delete -> {
                 val remaining = tables.filterNot { it.id == edit.id }
-                val fallback = if (data.defaultId == edit.id) remaining.firstOrNull()?.id else data.defaultId
+                val fallback = if (data.defaultId == edit.id) (remaining.firstOrNull { !it.archived } ?: remaining.firstOrNull())?.id else data.defaultId
                 courseStore.remove(requireNotNull(source).term)
-                publish(TimetableCatalog(remaining, fallback))
+                publish(TimetableCatalog(remaining.map { if(it.id==fallback) it.copy(archived=false) else it }, fallback))
                 catalogSettings?.cleanDeletedTables(data, edit.id)
             }
         }

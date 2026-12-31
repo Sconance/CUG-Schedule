@@ -43,7 +43,7 @@ internal fun WeekPager(
         flingBehavior = PagerDefaults.flingBehavior(pager, snapAnimationSpec = tween(220)),
         key = { it }) { i ->
         Box(Modifier.fillMaxSize().graphicsLayer {
-            compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+            clip = true
         }) { page(i) }
     }
 }

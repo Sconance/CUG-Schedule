@@ -12,11 +12,11 @@ import java.util.UUID
 internal data class ExamTable(
     val name: String, val rows: List<Exam>, val targets: Set<String>,
     val id: String = UUID.randomUUID().toString(),
-    val manual: Map<Exam, Exam> = emptyMap()
+    val manual: Map<Exam, Exam> = emptyMap(), val archived:Boolean=false
 )
 
 internal fun List<ExamTable>.indexByMonday(tableId: String?) =
-    filter { tableId in it.targets }.flatMap { it.rows }.distinct().sortedBy { it.time }
+    filter { !it.archived && tableId in it.targets }.flatMap { it.rows }.distinct().sortedBy { it.time }
         .groupBy { exam ->
             runCatching { LocalDate.parse(exam.time.take(10)).with(java.time.DayOfWeek.MONDAY) }.getOrNull()
         }
@@ -64,11 +64,11 @@ internal class ExamBook(private val context: Context) {
                 exam("current") to exam("source")
             }
             ExamTable(obj.getString("name"), if (obj.has("data")) parseExams(obj.getString("data")) else emptyList(),
-                List(ids.length()) { ids.getString(it) }.toSet(), key.removePrefix("list:"), manual)
+                List(ids.length()) { ids.getString(it) }.toSet(), key.removePrefix("list:"), manual,obj.optBoolean("archived",false))
         }.sortedBy { it.name }
     }
 
-    private fun encode(entry: ExamTable) = JSONObject().put("name", entry.name)
+    private fun encode(entry: ExamTable) = JSONObject().put("name", entry.name).put("archived",entry.archived)
         .put("manual", JSONArray(entry.manual.map { (current, source) ->
             JSONObject().put("current", JSONObject(current.fields)).put("source", JSONObject(source.fields))
         }))

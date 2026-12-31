@@ -35,15 +35,20 @@ class WidgetSettings : ComponentActivity() {
         val catalog = repo.catalog()
         setContent {
             CugTheme {
-                var style by remember { mutableStateOf(widgetStyle(this, id)) }
+                val initial=remember { widgetStyle(this,id) }
+                var style by remember { mutableStateOf(initial) }
+                var discard by remember { mutableStateOf(false) }
+                androidx.activity.compose.BackHandler(enabled=style!=initial) { discard=true }
+                ExitConfirmation(discard,{discard=false}) { finish() }
+                val night=androidx.compose.foundation.isSystemInDarkTheme()
                 var picker by remember { mutableStateOf(false) }
-                val table = catalog.tables.find { it.id == (style.table ?: catalog.defaultId) }
+                val table = catalog.tables.find { !it.archived && it.id == (style.table ?: catalog.defaultId) }
                 var demo by remember { mutableStateOf(false) }
                 var backdrop by remember { mutableIntStateOf(0) }
                 var tab by remember { mutableIntStateOf(0) }
                 val books by produceState<List<ExamTable>>(emptyList(),resumeCount) {
-                    if(kind==WidgetKind.EXAMS) value=withContext(Dispatchers.IO) { runCatching {
-                        ExamBook(this@WidgetSettings).read(catalog.tables)
+                    value=withContext(Dispatchers.IO) { runCatching {
+                        ExamBook(this@WidgetSettings).read(catalog.tables).filterNot { it.archived }
                     }.getOrDefault(emptyList()) }
                 }
                 val wall by produceState<WallFrame?>(null,table,backdrop) {
@@ -72,10 +77,10 @@ class WidgetSettings : ComponentActivity() {
                     }
                 }
                 var page by remember(table,demo,style.days,kind) { mutableIntStateOf(0) }
-                val preview by produceState<Pair<android.graphics.Bitmap,Int>?>(null,week,style,size,page,now,demo,books) {
+                val preview by produceState<Pair<android.graphics.Bitmap,Int>?>(null,week,style,size,page,now,demo,books,night) {
                     kotlinx.coroutines.delay(145)
-                    val current=week
-                    val draft=style
+                    val current=week?.let { if(kind==WidgetKind.WEEK) it.forPage((it.week+page).coerceIn(it.term.browsingWeeks)) else it }
+                    val draft=style.themed(night)
                     val moment=now
                     val sample=demo
                     val (width,height)=size
@@ -85,9 +90,11 @@ class WidgetSettings : ComponentActivity() {
                         val following=current?.following(kind,draft,moment)
                         val exam=if(kind!=WidgetKind.EXAMS) null else if(sample) sampleExam(moment)
                             else books.nextExam(table?.id,moment,draft)
+                        val mixed=if(!draft.mixed) emptyList() else if(sample) listOf(sampleExam(moment).copy(start=moment.plusHours(4),end=moment.plusHours(5))) else
+                            books.filter { table?.id in it.targets }.flatMap { it.events() }.distinctBy { it.id }
                         var pages=1
                         drawScheduleWidget(kind,current,moment,options,draft,width,height,2f,
-                            if(sample) "示例课表" else table?.name,following,index,exam) { pages=it }.first to pages
+                            if(sample) "示例课表" else table?.name,following,index,exam,mixed=mixed) { pages=it }.first to pages
                     }
                 }
                 Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().padding(horizontal=16.dp)) {
@@ -108,6 +115,7 @@ class WidgetSettings : ComponentActivity() {
                             Box(Modifier.heightIn(max=maxHeight).widthIn(max=size.first.dp).aspectRatio(bitmap.width.toFloat()/bitmap.height)) {
                                 Image(bitmap.asImageBitmap(),"预览",Modifier.fillMaxSize())
                                 Row(Modifier.align(androidx.compose.ui.Alignment.TopEnd)) {
+                                    if(kind==WidgetKind.WEEK && size.first>=190) listOf(-1,1).forEach { n -> TextButton({page=(page+n).coerceIn(-5200,5200)},Modifier.size(36.dp),contentPadding=PaddingValues(0.dp)) { Text(if(n<0) "‹" else "›",color=androidx.compose.ui.graphics.Color(style.themed(night).ink)) } }
                                     if(pages>1) TextButton({page=(page+1)%pages},Modifier.size(44.dp,36.dp),contentPadding=PaddingValues(0.dp)) {
                                         Text("${page%pages+1}/$pages ›",color=androidx.compose.ui.graphics.Color(style.ink))
                                     }
@@ -140,7 +148,7 @@ class WidgetSettings : ComponentActivity() {
                         if(style.books==null) {
                         FormSection(if(kind==WidgetKind.EXAMS) "跟随课表关联的考试" else "课表")
                         FilterChip(style.table == null, { style = style.copy(table = null) }, { Text("跟随默认课表") })
-                        catalog.tables.forEach { item ->
+                        catalog.tables.filterNot { it.archived }.forEach { item ->
                             FilterChip(style.table == item.id, { style = style.copy(table = item.id) }, { Text(item.name) })
                         }
                         if (table == null) Text("请先在应用内创建课表，或重新选择课表")
@@ -158,6 +166,7 @@ class WidgetSettings : ComponentActivity() {
                             FilterChip(style.times, { style = style.copy(times = !style.times) }, { Text("显示作息时间") })
                         }
                         if(kind!=WidgetKind.EXAMS) {
+                            if(kind!=WidgetKind.NEXT) Toggle("同时显示关联考试",style.mixed) { style=style.copy(mixed=it) }
                             FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                                 listOf("教室","时间","教师","校区").forEachIndexed { i,label ->
                                     val bit=1 shl i
@@ -176,9 +185,15 @@ class WidgetSettings : ComponentActivity() {
                                 FilterChip(style.mode==i,{style=style.copy(mode=i,alpha=listOf(100,38,92)[i])},{Text(label)})
                             }
                         }
+                        Toggle("背景跟随系统深浅色",style.darkAuto) {style=style.copy(darkAuto=it)}
+                        FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            listOf("常规","标题加粗","全部加粗").forEachIndexed { i,t ->
+                                FilterChip(style.weight==i,{style=style.copy(weight=i)},{Text(t)})
+                            }
+                        }
                         Text("字号 ${style.font}%")
                         ValueSlider(style.font.toFloat(), 80f..120f, 7) { style = style.copy(font = it.toInt()) }
-                        OutlinedButton({ picker = true }) { Text("背景颜色") }
+                        OutlinedButton({ picker = true },enabled=!style.darkAuto) { Text("背景颜色") }
                         Text("背景不透明度 ${style.alpha}%")
                         ValueSlider(style.alpha.toFloat(), 0f..100f, 19) { style = style.copy(alpha = it.toInt()) }
                         Text("圆角 ${style.radius} dp")

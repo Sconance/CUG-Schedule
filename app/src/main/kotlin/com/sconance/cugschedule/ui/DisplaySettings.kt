@@ -121,6 +121,7 @@ internal fun DisplaySettings(initial: DisplayOptions, week: WeekSchedule?,
                 Toggle("尽量一屏显示全天", draft.fitScreen) { draft = draft.copy(fitScreen = it) }
                 Toggle("显示关联考试", draft.showExams) { draft = draft.copy(showExams = it) }
                 Toggle("显示课表网格线", draft.gridLines) { draft = draft.copy(gridLines = it) }
+                Toggle("并排显示重叠课程与考试",draft.splitOverlap) { draft=draft.copy(splitOverlap=it) }
                 Toggle("显示周末", draft.weekends) { draft = draft.copy(weekends = it) }
                 Toggle("显示老师", draft.teacher) { draft = draft.copy(teacher = it) }
                 Toggle("显示教室", draft.room) { draft = draft.copy(room = it) }
