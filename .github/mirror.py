@@ -46,8 +46,12 @@ commit = git("rev-parse", "--verify", ref + "^{commit}")
 git("merge-base", "--is-ancestor", commit, "HEAD")
 print("Syncing main and", tag, flush=True)
 for attempt in range(3):
+    remote = git("ls-remote", f"https://gitee.com/{repo}.git", "refs/heads/main", ref, timeout=45)
+    refs = {key: sha for sha, key in (line.split() for line in remote.splitlines())}
+    if refs.get("refs/heads/main") == git("rev-parse", "HEAD") and refs.get(ref) == git("rev-parse", ref):
+        break
     try:
-        git("-c", "http.version=HTTP/1.1", "-c", "http.lowSpeedLimit=1",
+        git("-c", "http.postBuffer=10485760", "-c", "http.version=HTTP/1.1", "-c", "http.lowSpeedLimit=1",
             "-c", "http.lowSpeedTime=40", "-c", "credential.helper=", "-c",
             'credential.helper=!f() { echo username=Sconance; echo "password=$GITEE_TOKEN"; }; f',
             "push", f"https://gitee.com/{repo}.git", "HEAD:refs/heads/main", ref,
