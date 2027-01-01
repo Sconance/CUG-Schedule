@@ -1,14 +1,14 @@
 {
-  "versionName": "0.4.0-beta.7",
-  "versionCode": 19,
+  "versionName": "0.4.0-beta.8",
+  "versionCode": 20,
   "channel": "beta",
-  "title": "CUG 课程表 v0.4.0 Beta 7",
-  "changelog": "### 查课更快捷\n- 再点一次选中的日期，按时间查看当天课程、考试和调停课安排。点左上角周次，可从带有课程和考试标记的日历跳到指定日期。\n- 搜索支持课程简称和组合关键词。展开全部课次，点击某次安排即可跳到当天。\n- 长按课程可调课、停课、补课或编辑。删除课程后 7 秒内可撤销，连同原有调课记录一起恢复。\n\n### 课表显示\n- 新增紧凑一屏模式，保留自适应和自定义高度。可精简教室名称，详情仍显示完整地点。\n- 优化当前时间线、正在上课高亮和已结束课程淡化，减少切周、壁纸加载和小部件刷新时的重复计算。\n\n### 离线与更新\n- 课表和考试仍可离线查看。自动检查成功后，当天不再自动检查。\n- 默认优先使用 GitHub，失败时尝试 Gitee。可在「设置 → 关于」指定更新源或仅手动检查。\n- 更新隐私说明。此前开启自动检查的用户，首次打开新版时可重新选择。\n\n可直接覆盖安装 Beta 6，保留本机课表和设置。",
+  "title": "CUG 课程表 v0.4.0 Beta 8",
+  "changelog": "### 教务导入\n- 进入教务管理后，底部可一键获取本学期课表或考试。「从当前导入」自动识别个人课表和考试查询结果。教程支持「不再提示」。\n- 自行选择新建或同步到已有表，新建时手动填写名称。新课表沿用默认校区和开学日期，教学周默认 20 周，可修改。\n- 新考试表默认独立保存，可手动关联课表。同步已有考试表时保留原关联。\n\n### 课程与显示\n- 实践课没有具体节次也可保存，在课程管理的「未排课」中补充时间。支持手动添加暂未排课的课程。\n- 首次导入省去逐次核对，同步时集中展示变化和冲突，保留手动修改。\n- 默认配色扩展至 20 色，冷暖色交替，同名课程共用颜色。精简课程编辑、设置、提醒和桌面小部件页面。\n\n可直接覆盖安装 Beta 7，保留本机课表和设置。",
   "apk": {
-    "name": "CUG-Schedule-v0.4.0-beta.7.apk",
-    "size": 1951987,
-    "sha256": "86f38b2d966b8706e3213054c1df153983d6aaacbc10d25f820419aca6ecb63b",
-    "github": "https://github.com/Sconance/CUG-Schedule/releases/download/v0.4.0-beta.7/CUG-Schedule-v0.4.0-beta.7.apk",
-    "gitee": "https://gitee.com/Sconance/CUG-Schedule/releases/download/v0.4.0-beta.7/CUG-Schedule-v0.4.0-beta.7.apk"
+    "name": "CUG-Schedule-v0.4.0-beta.8.apk",
+    "size": 1952035,
+    "sha256": "7980a85205c57a7cafbc40384cb5204af3285ce3f4b4e441ba1266550fab83c4",
+    "github": "https://github.com/Sconance/CUG-Schedule/releases/download/v0.4.0-beta.8/CUG-Schedule-v0.4.0-beta.8.apk",
+    "gitee": "https://gitee.com/Sconance/CUG-Schedule/releases/download/v0.4.0-beta.8/CUG-Schedule-v0.4.0-beta.8.apk"
   }
 }
