@@ -187,6 +187,9 @@ internal fun AboutPage(close: () -> Unit) {
         if (log) AlertDialog(onDismissRequest = { log = false }, title = { Text("更新日志") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FormSection("Beta 8")
+                    Text("进入教务管理后可一键导入本学期课表和考试。可自动识别当前查询页面，手动选择新建或同步到已有表，考试按需关联。")
+                    Text("未排课课程可在课程管理中查看和补充时间。增强默认课程配色的区分度，精简设置、提醒和小部件教程。")
                     FormSection("Beta 7")
                     Text("点选中的日期查看当天安排，点周次按日历跳转。课程搜索支持简称和全部课次，长按课程可快速调课、停课或编辑。")
                     Text("新增紧凑一屏、教室精简和删除撤销。自动检查每天一次，支持 GitHub 和 Gitee。")

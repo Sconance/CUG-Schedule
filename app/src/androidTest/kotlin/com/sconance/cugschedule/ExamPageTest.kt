@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit
 
 class ExamPageTest {
     @Test fun readCourseInfoFromVisiblePage() {
-        val json = render(GRID_SCRIPT, """
+        val json = render(currentPageScript, """
             <table id="kbgrid_table1"><tr><td id="1-1"><div class="timetable_con">
             <span class="title">示例课程*</span>
             <p><i title="节/周"></i>(1-2节)1-3周</p>
@@ -30,7 +30,34 @@ class ExamPageTest {
         assertEquals("带教材", row.getString("notes"))
     }
 
-    private fun render(script: String, html: String): String {
+    @Test fun quickImportReadsTermAndPaginatesInsideOfflineWebView() {
+        val result = render("""
+            (function() {
+                const term = $QUICK_CONTEXT;
+                return {term, state:window.testResult};
+            })()
+        """, """
+            <body>2026-2027 学年 第二学期
+            <script>
+              const path='/jwglxt/kwgl/kscx_cxXsksxxIndex.html';
+              performance.getEntriesByType=()=>[{name:location.origin+path+'?gnmkdm=N358105&doType=query'}];
+              window.fetch=async (url, request)=>{
+                if (request.body.get('xnm')!=='2026' || request.body.get('xqm')!=='12') throw Error('学期错误');
+                const n=request.body.get('queryModel.currentPage');
+                return new Response(JSON.stringify({items:[{kcmc:'考试'+n,xh_id:'sensitive'}],totalCount:2,totalPage:2}),
+                  {headers:{'Content-Type':'application/json'}});
+              };
+              ${quickRequest(QuickKind.EXAMS,2026,2,"/jwglxt/kwgl/kscx_cxXsksxxIndex.html","testResult")}
+            </script></body>
+        """, QUICK_PAGE)
+        val json = JSONObject(result)
+        assertEquals(2, json.getJSONObject("term").getInt("semester"))
+        assertTrue(json.getJSONObject("term").getString("exam").endsWith("Index.html"))
+        assertEquals(2, json.getJSONObject("state").getJSONObject("data").getJSONArray("items").length())
+        assertFalse(result.contains("sensitive"))
+    }
+
+    private fun render(script: String, html: String, base: String = "https://jwgl.cug.edu.cn/"): String {
         val done = CountDownLatch(1)
         var json = ""
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -44,7 +71,6 @@ class ExamPageTest {
                         v.evaluateJavascript(script) { json = it; done.countDown() }
                     }
                 }
-                val base = "https://jwgl.cug.edu.cn/"
                 view.loadDataWithBaseURL(base, html, "text/html", "UTF-8", base)
             }
             assertTrue(done.await(15, TimeUnit.SECONDS))
@@ -56,7 +82,7 @@ class ExamPageTest {
         val fields = examFields.keys.reversed().joinToString("") {
             "<td aria-describedby='tabGrid_$it'>" + (if (it == "ksbz") "&nbsp;" else "样例$it") + "</td>"
         }
-        val json = render(examScript, """
+        val json = render(currentPageScript, """
             <div id="tabGrid_kssj">考试时间</div>
             <table id="tabGrid"><tr>$fields</tr></table>
             <div>共 1 页<span id="next_pager"></span></div>1 - 1 共 1 条

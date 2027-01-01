@@ -6,7 +6,8 @@ sealed interface ImportTarget {
 }
 
 data class ImportedLesson(val name: String, val teacher: String?, val slot: LessonSlot, val info: CourseInfo = CourseInfo())
-data class ParsedSchedule(val lessons: List<ImportedLesson>, val warnings: List<String>, val complete: Boolean = true)
+data class ParsedSchedule(val lessons: List<ImportedLesson>, val warnings: List<String>, val complete: Boolean = true,
+    val pending: List<CourseDraft> = emptyList())
 
 fun interface ScheduleSource {
     fun parse(table: Timetable): ParsedSchedule
@@ -36,15 +37,16 @@ class ImportPreview internal constructor(
     val school: Boolean = false,
     val revisions: List<Revision> = emptyList(),
     val missing: List<Course> = emptyList(),
-    val linkable: List<Course> = emptyList()
+    val linkable: List<Course> = emptyList(),
+    val pending: List<CourseDraft> = emptyList()
 ) {
     val conflicting by lazy {
         conflicts.flatMap { if (it.otherIsExisting) listOf(it.incoming) else listOf(it.incoming, it.other) }.toSet()
     }
 
     private val safe by lazy { lessons.filterNot { it in conflicting } }
-    private val allDrafts by lazy { lessons.asDrafts(table.term, table.campus) }
-    private val safeDrafts by lazy { if (conflicting.isEmpty()) allDrafts else safe.asDrafts(table.term, table.campus) }
+    private val allDrafts by lazy { lessons.asDrafts(table.term, table.campus) + pending }
+    private val safeDrafts by lazy { if (conflicting.isEmpty()) allDrafts else safe.asDrafts(table.term, table.campus) + pending }
     fun selected(includeConflicts: Boolean = false) = if (includeConflicts) lessons else safe
     fun courses(includeConflicts: Boolean = false) = if (includeConflicts) allDrafts else safeDrafts
 }

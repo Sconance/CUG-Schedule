@@ -17,7 +17,7 @@ internal fun compareSchool(table: Timetable, baseline: List<Course>, rows: List<
                           warnings: MutableList<String>, complete: Boolean): SchoolDiff {
     val diff = SchoolDiff()
     if (baseline.isEmpty()) return diff
-    if (!complete) warnings.add("教务结果不完整，仅添加新课程，暂停更新和删除")
+    if (!complete && rows.isNotEmpty()) warnings.add("教务结果不完整，仅添加新课程，暂停更新和删除")
     val groups = rows.distinct().sections()
     val tracked = baseline.filter { it.schoolName != null }
     val legacy = baseline.filter { it.schoolName == null && !it.locallyEdited && it.changes.isEmpty() }

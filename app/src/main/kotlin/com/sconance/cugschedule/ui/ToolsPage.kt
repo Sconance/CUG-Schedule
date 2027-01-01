@@ -144,7 +144,7 @@ internal fun ToolsPage(section:String,catalog:TimetableCatalog,active:String?,ex
                     FormSection("各课程进度")
                     d.courses.forEach { course ->
                         val list=byCourse[overrideKey(active.orEmpty(),course.id)].orEmpty()
-                        Text(course.details.name+"   "+list.count { it.end<=now }+"/"+list.size+" 次")
+                        Text(course.details.name + if (course.details.pendingWeeks != null) " · 未排课" else "   "+list.count { it.end<=now }+"/"+list.size+" 次")
                     }
                 } ?: Text("正在读取课表…")
                 section=="权限与后台运行" || page=="权限与后台运行" -> Diagnostics(::launch,refresh)
@@ -164,10 +164,16 @@ internal fun ToolsPage(section:String,catalog:TimetableCatalog,active:String?,ex
                         else -> "已开启"
                     }
                     channels.forEach { (id,name) -> HubRow(name,status(id),{page=id},mark=Mark.Calendar) }
-                    HubRow("暂停提醒",if(r["pauseEnd"]>=now.toLocalDate().toString()) r["pauseStart"]+" 至 "+r["pauseEnd"] else "不暂停",{page="暂停提醒"})
-                    HubRow("提醒来源","课表与考试表",{page="提醒来源"})
-                    HubRow("未来七天","查看提醒计划",{page="未来七天"})
-                    HubRow("权限与后台运行","检查通知、闹钟和测试提醒",{page="权限与后台运行"})
+                    var expanded by remember { mutableStateOf(false) }
+                    TextButton({ expanded = !expanded }) {
+                        Text(if (expanded) "收起更多设置" else if (r.paused(now.toLocalDate())) "提醒已暂停 · 管理" else "更多设置")
+                    }
+                    if (expanded) {
+                        HubRow("暂停提醒",if(r["pauseEnd"]>=now.toLocalDate().toString()) r["pauseStart"]+" 至 "+r["pauseEnd"] else "不暂停",{page="暂停提醒"})
+                        HubRow("提醒来源","课表与考试表",{page="提醒来源"})
+                        HubRow("未来七天","查看提醒计划",{page="未来七天"})
+                    }
+                    HubRow("权限与后台运行","",{page="权限与后台运行"})
                 }
                 page=="暂停提醒" -> {
                     val day=now.toLocalDate()
@@ -239,73 +245,75 @@ internal fun ToolsPage(section:String,catalog:TimetableCatalog,active:String?,ex
                 else -> {
                     val name=channels.getValue(page)
                     flag(page,name)
-                    val m=remember(refresh) { c.channelsReady() }
-                    val ch=m.getNotificationChannel(page)
-                    if(r.on(page) && (!m.areNotificationsEnabled() || ch.importance==0 || !c.precise())) {
-                        HubRow(when {
-                            !m.areNotificationsEnabled() -> "未授权发送通知"
-                            ch.importance==0 -> "系统已关闭该渠道"
-                            else -> "未授权精确闹钟，可能延迟"
-                        },"检查权限",{page="权限与后台运行"})
-                    }
-                    HubRow("系统通知设置",if(ch.importance==0) "已关闭" else "声音${if(ch.sound==null) "关" else "开"} · 振动${if(ch.shouldVibrate()) "开" else "关"}",{
-                        launch(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,c.packageName)
-                            .putExtra(Settings.EXTRA_CHANNEL_ID,page))
-                    })
-                    when(page) {
-                        CLASS,EXAM -> {
-                            FormSection("提前提醒 · 可多选")
-                            Offsets(r,"$page.offset",::save)
-                            val sample=data?.items?.firstOrNull { it.kind==page && it.start>now } ?: Entry(page,"高等数学",now.plusHours(1).withSecond(0).withNano(0),
-                                now.plusHours(3).withSecond(0).withNano(0),mapOf("教室" to "公教 201","考场" to "教一 302","座位号" to "16","校区" to "南望山"))
-                            val fields=sample.fields(now)
-                            val keys=listOf("课程名称","日期","开始时间","结束时间","校区","课程代码","教学班","备注")+
-                                if(page==CLASS) listOf("教室","教师","节次","距离上课时间","考核方式","学分") else listOf("考场","座位号","考试方式","考试名称")
-                            for((suffix,label) in listOf("title" to "标题","body" to "正文")) {
-                                val k="$page.$suffix"
-                                key(k) { TemplateEditor(label,r[k],keys) { save(k,it.take(400)) } }
-                            }
-                            TextButton({for(k in listOf("$page.title","$page.body")) save(k,defaults.getValue(k))}) { Text("恢复默认格式") }
-                            val title=render(r["$page.title"],fields).ifBlank { sample.name }
-                            val body=render(r["$page.body"],fields)
-                            FormSection("通知预览")
-                            Text(title,style=MaterialTheme.typography.titleMedium)
-                            Text(body)
-                            Button({c.showNotice(page,title,body,test=true)},enabled=m.areNotificationsEnabled() && ch.importance>0) { Text("发送测试通知") }
+                    if (r.on(page)) {
+                        val m=remember(refresh) { c.channelsReady() }
+                        val ch=m.getNotificationChannel(page)
+                        if(r.on(page) && (!m.areNotificationsEnabled() || ch.importance==0 || !c.precise())) {
+                            HubRow(when {
+                                !m.areNotificationsEnabled() -> "未授权发送通知"
+                                ch.importance==0 -> "系统已关闭该渠道"
+                                else -> "未授权精确闹钟，可能延迟"
+                            },"检查权限",{page="权限与后台运行"})
                         }
-                        TIMER -> {
-                            flag("before","首场考试前也显示")
-                            flag("finished","最后一场结束时提示")
-                            flag("mergeSeries","跨考试表接续倒计时")
-                            FormSection("最多提前显示")
-                            val limit=r["limit"].toIntOrNull() ?: 7
-                            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                                listOf(1,3,7).forEach { n->FilterChip(n==limit,{save("limit",n.toString())},{Text("${n} 天")}) }
+                        HubRow("系统通知设置",if(ch.importance==0) "已关闭" else "声音${if(ch.sound==null) "关" else "开"} · 振动${if(ch.shouldVibrate()) "开" else "关"}",{
+                            launch(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,c.packageName)
+                                .putExtra(Settings.EXTRA_CHANNEL_ID,page))
+                        })
+                        when(page) {
+                            CLASS,EXAM -> {
+                                FormSection("提前提醒 · 可多选")
+                                Offsets(r,"$page.offset",::save)
+                                val sample=data?.items?.firstOrNull { it.kind==page && it.start>now } ?: Entry(page,"高等数学",now.plusHours(1).withSecond(0).withNano(0),
+                                    now.plusHours(3).withSecond(0).withNano(0),mapOf("教室" to "公教 201","考场" to "教一 302","座位号" to "16","校区" to "南望山"))
+                                val fields=sample.fields(now)
+                                val keys=listOf("课程名称","日期","开始时间","结束时间","校区","课程代码","教学班","备注")+
+                                    if(page==CLASS) listOf("教室","教师","节次","距离上课时间","考核方式","学分") else listOf("考场","座位号","考试方式","考试名称")
+                                for((suffix,label) in listOf("title" to "标题","body" to "正文")) {
+                                    val k="$page.$suffix"
+                                    key(k) { TemplateEditor(label,r[k],keys) { save(k,it.take(400)) } }
+                                }
+                                TextButton({for(k in listOf("$page.title","$page.body")) save(k,defaults.getValue(k))}) { Text("恢复默认格式") }
+                                val title=render(r["$page.title"],fields).ifBlank { sample.name }
+                                val body=render(r["$page.body"],fields)
+                                FormSection("通知预览")
+                                Text(title,style=MaterialTheme.typography.titleMedium)
+                                Text(body)
+                                Button({c.showNotice(page,title,body,test=true)},enabled=m.areNotificationsEnabled() && ch.importance>0) { Text("发送测试通知") }
                             }
-                            var custom by remember { mutableStateOf("") }
-                            OutlinedTextField(custom,{ custom=it.filter(Char::isDigit).take(3)
-                                if(custom.toIntOrNull() in 1..365) save("limit",custom)
-                                else if(custom.isEmpty()) save("limit","7")
-                            },label={Text("自定义 1–365 天 · 当前 $limit 天")})
-                            flag("fun","紧迫感文案")
-                            if(r.on("fun")) phrases.forEachIndexed { i,p ->
-                                OutlinedTextField(r.values["phrase$i"] ?: p,{save("phrase$i",it.take(90))},Modifier.fillMaxWidth(),
-                                    label={Text(listOf("3 天内","24 小时内","6 小时内","1 小时内")[i])})
+                            TIMER -> {
+                                flag("before","首场考试前也显示")
+                                flag("finished","最后一场结束时提示")
+                                flag("mergeSeries","跨考试表接续倒计时")
+                                FormSection("最多提前显示")
+                                val limit=r["limit"].toIntOrNull() ?: 7
+                                FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                                    listOf(1,3,7).forEach { n->FilterChip(n==limit,{save("limit",n.toString())},{Text("${n} 天")}) }
+                                }
+                                var custom by remember { mutableStateOf("") }
+                                OutlinedTextField(custom,{ custom=it.filter(Char::isDigit).take(3)
+                                    if(custom.toIntOrNull() in 1..365) save("limit",custom)
+                                    else if(custom.isEmpty()) save("limit","7")
+                                },label={Text("自定义 1–365 天 · 当前 $limit 天")})
+                                flag("fun","紧迫感文案")
+                                if(r.on("fun")) phrases.forEachIndexed { i,p ->
+                                    OutlinedTextField(r.values["phrase$i"] ?: p,{save("phrase$i",it.take(90))},Modifier.fillMaxWidth(),
+                                        label={Text(listOf("3 天内","24 小时内","6 小时内","1 小时内")[i])})
+                                }
+                                FormSection("限定考试日期")
+                                listOf("from" to "开始","until" to "结束").forEach { (k,label) ->
+                                    DateField(r[k].takeIf { it.isNotBlank() }?.let { LocalDate.parse(it) } ?: now.toLocalDate(),
+                                        label+if(r[k].isBlank()) " · 不限" else "") { save(k,it.toString()) }
+                                }
+                                if(r["until"].isNotBlank() && r["from"]>r["until"]) Text("结束日期早于开始日期，当前没有匹配的考试")
+                                TextButton({save("from","");save("until","")}) { Text("不限日期") }
+                                if(r["dismiss"].isNotBlank()) TextButton({save("dismiss","")}) { Text("恢复已关闭的倒计时") }
+                                Text("考完后自动显示下一场，划掉仅关闭本场。")
+                                data?.items?.countdown(r,now)?.let { Text("下一场 · ${it.name}   ${left(now,it.start)}") }
                             }
-                            FormSection("限定考试日期")
-                            listOf("from" to "开始","until" to "结束").forEach { (k,label) ->
-                                DateField(r[k].takeIf { it.isNotBlank() }?.let { LocalDate.parse(it) } ?: now.toLocalDate(),
-                                    label+if(r[k].isBlank()) " · 不限" else "") { save(k,it.toString()) }
+                            DIGEST -> {
+                                ClockField(LocalTime.parse(r["at"]),"每天发送",Modifier.fillMaxWidth()) { save("at",it.toString()) }
+                                flag("skipEmpty","明天没有安排时跳过")
                             }
-                            if(r["until"].isNotBlank() && r["from"]>r["until"]) Text("结束日期早于开始日期，当前没有匹配的考试")
-                            TextButton({save("from","");save("until","")}) { Text("不限日期") }
-                            if(r["dismiss"].isNotBlank()) TextButton({save("dismiss","")}) { Text("恢复已关闭的倒计时") }
-                            Text("考完后自动显示下一场，划掉仅关闭本场。")
-                            data?.items?.countdown(r,now)?.let { Text("下一场 · ${it.name}   ${left(now,it.start)}") }
-                        }
-                        DIGEST -> {
-                            ClockField(LocalTime.parse(r["at"]),"每天发送",Modifier.fillMaxWidth()) { save("at",it.toString()) }
-                            flag("skipEmpty","明天没有安排时跳过")
                         }
                     }
                 }

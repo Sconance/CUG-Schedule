@@ -9,7 +9,7 @@ internal const val MAX_BYTES = 2 * 1024 * 1024
 internal fun buildPreview(
     table: Timetable, isNew: Boolean, parsed: ParsedSchedule, baseline: List<Course>, school: Boolean = false
 ): ImportPreview {
-    if (parsed.lessons.size > MAX_ROWS) throw ImportError("课程次数过多，请按学期拆分")
+    if (parsed.lessons.size + parsed.pending.size > MAX_ROWS) throw ImportError("课程次数过多，请按学期拆分")
     val term = table.term
     val warnings = parsed.warnings.toMutableList()
     val valid = parsed.lessons.mapNotNull {
@@ -24,6 +24,25 @@ internal fun buildPreview(
     fun Lesson.row() = ImportedLesson(name, teacher, slot())
     val sync = if (school) compareSchool(table, baseline, valid, warnings,
         parsed.complete && valid.size == parsed.lessons.size && valid.isNotEmpty()) else SchoolDiff()
+    // Keep local schedules when the school no longer returns a slot.
+    val pending = mutableListOf<CourseDraft>()
+    for (draft in parsed.pending.distinct()) {
+        fun matches(name: String, info: CourseInfo) = info.compatible(draft.info) &&
+            (draft.name == name || (info.code.isNotBlank() && draft.info.code.isNotBlank() &&
+                info.teachingClass.isNotBlank() && draft.info.teachingClass.isNotBlank()))
+        val previous = baseline.filter { matches(it.schoolName ?: it.details.name, it.originalInfo ?: it.details.info) }
+        sync.missing.removeAll(previous.toSet())
+        if (valid.any { matches(it.name, it.info) && it.teacher == draft.teacher }) continue
+        if (previous.isEmpty()) {
+            pending.add(draft)
+        } else {
+            val old = previous.singleOrNull() ?: continue
+            if (old.schoolName == null || old.locallyEdited || old.changes.isNotEmpty() ||
+                old.details.pendingWeeks == null || !parsed.complete || sync.revisions.any { it.before.id == old.id }) continue
+            val next = draft.copy(info = draft.info.fillFrom(old.details.info))
+            if (next != old.details) sync.revisions.add(Revision(old, next, emptyList()))
+        }
+    }
     val seen = mutableMapOf<ImportedLesson, MutableList<CourseInfo>>()
     fun ImportedLesson.identity() = copy(info = CourseInfo(), slot =
         if (slot.fixed == null) slot else slot.copy(firstPeriod = 1, lastPeriod = 1))
@@ -62,5 +81,5 @@ internal fun buildPreview(
         add(row, false)
     }
     return ImportPreview(table, isNew, incoming, duplicates, conflicts, warnings, baseline, school,
-        sync.revisions, sync.missing, sync.linkable)
+        sync.revisions, sync.missing, sync.linkable, pending)
 }

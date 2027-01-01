@@ -98,6 +98,7 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
     var settings by rememberSaveable { mutableStateOf(false) }
     var hub by rememberSaveable { mutableStateOf(shortcut=="import") }
     var examImport by rememberSaveable { mutableStateOf(false) }
+    var quickExamRows by remember { mutableStateOf<List<Exam>?>(null) }
     var sharing by rememberSaveable { mutableStateOf(false) }
     var browser by remember { mutableStateOf(false) }
     var source by remember { mutableStateOf<ScheduleSource?>(null) }
@@ -141,8 +142,11 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
                     changed()
                     loaded = Result.success(lists.getOrThrow().filterNot { it.id == id })
                 }, initialImport = examImport, initialExam = initialExam, initialAdd = addingExam,
-                    preferredDate = state.pickedDate ?: state.today) {
-                exams = false; addingExam = false; examImport = false; initialExam = null
+                    preferredDate = state.pickedDate ?: state.today, initialRows = quickExamRows,
+                onCourseImport = { imported ->
+                    source = imported; browser = false; exams = false; examImport = false; quickExamRows = null; hub = true
+                }) {
+                exams = false; addingExam = false; examImport = false; initialExam = null; quickExamRows = null
             }
         }
         return
@@ -172,7 +176,11 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
             when (result) {
                 is ImportState.Preview -> {
                     val check = rememberConflictCheck()
-                    PreviewScreen(result.plan, back, { action ->
+                    val plan = result.plan
+                    if (plan.isNew && plan.school && (plan.lessons.isNotEmpty() || plan.pending.isNotEmpty()) && plan.conflicts.isEmpty() && plan.warnings.isEmpty()) {
+                        LaunchedEffect(plan) { send(ScheduleAction.ConfirmImport()) }
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                    } else PreviewScreen(plan, back, { action ->
                         check.run({ importExamConflicts(result.plan, action.includeConflicts, action.choice, lists.getOrThrow()) }) {
                             send(action)
                         }
@@ -182,10 +190,9 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
                 else -> Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     when (result) {
-                        is ImportState.Saved -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            MarkIcon(Mark.Import)
-                            Text("同步完成", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
-                            Text("新增 ${result.lessons} 次课 · 更新 ${result.choice.updates.size} 门 · 删除 ${result.choice.removals.size} 门 · 关联 ${result.choice.links.size} 门")
+                        is ImportState.Saved -> LaunchedEffect(result) {
+                            android.widget.Toast.makeText(context, "课表已保存", android.widget.Toast.LENGTH_SHORT).show()
+                            close()
                         }
                         is ImportState.Failed -> Text(result.message)
                         else -> {
@@ -193,20 +200,18 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
                             Text(if (result == ImportState.Saving) "正在保存" else "正在检查课表")
                         }
                     }
-                    if (result is ImportState.Saved && active != null) {
-                        Text("${active.name} · ${active.campus.label()} · 第一周周一 ${active.term.firstMonday} · 共 ${active.term.weekCount} 周")
-                        Button({ close(); openTables(active.id) }) { Text("调整课表设置") }
-                    }
-                    if (result != ImportState.Saving) Button(onClick = back, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                        Text(if (result is ImportState.Saved) "查看课表" else "返回")
+                    if (result != ImportState.Saving && result !is ImportState.Saved) Button(onClick = back, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text(if (result == ImportState.Reading) "取消" else "返回")
                     }
                 }
             }
         }
-        browser -> CugBrowser(close) { source = it; browser = false }
+        browser -> CugBrowser(close, onExams = { imported ->
+            quickExamRows = imported; browser = false; examImport = true; exams = true
+        }) { source = it; browser = false }
         source != null -> {
             forms.SaveableStateProvider("target") {
-                TargetScreen(state, close, source is CugSource) { target ->
+                TargetScreen(state, close, source as? CugSource) { target ->
                     source?.let { send(ScheduleAction.PreviewImport(it, target)) }
                 }
             }
@@ -262,69 +267,113 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
 }
 
 @Composable
-private fun TargetScreen(state: ScheduleUiState, close: () -> Unit, school: Boolean, preview: (ImportTarget) -> Unit) {
+internal fun TargetScreen(state: ScheduleUiState, close: () -> Unit, school: CugSource?, preview: (ImportTarget) -> Unit) {
     val tables = state.catalog.tables.filterNot { it.archived }
-    var id by rememberSaveable { mutableStateOf(state.activeTableId) }
-    var name by rememberSaveable { mutableStateOf("") }
     val defaultDate = LocalUpdates.current.semester.start
+    val year = school?.year
+    val half = school?.semester
+    val termName = if (year != null && half != null) "$year-${year + 1} 学年第 $half 学期" else null
+    val matches = tables.filter { termName == null || it.term.startDate.schoolTermName() == termName }
+    var id by rememberSaveable { mutableStateOf<String?>(null) }
+    var creating by rememberSaveable { mutableStateOf(false) }
+    var name by rememberSaveable { mutableStateOf("") }
     var userDate by rememberSaveable { mutableStateOf<String?>(null) }
     val date = userDate ?: defaultDate.toString()
-    var count by rememberSaveable { mutableStateOf((state.term?.weekCount ?: 20).toString()) }
+    var count by rememberSaveable { mutableStateOf("20") }
     val preferred = defaultCampus()
     var campus by rememberSaveable { mutableStateOf(preferred) }
     val start = runCatching { LocalDate.parse(date) }.getOrNull()
     val weeks = count.toIntOrNull()
+    val wrongTerm = termName != null && start?.schoolTermName() != termName
+    val duplicate = state.catalog.tables.any { it.name == name.trim() }
+    val target = tables.find { it.id == id }
+    var discard by remember { mutableStateOf(false) }
+    val cancel = { if (creating && (name.isNotBlank() || userDate != null || campus != preferred || count != "20")) discard = true else close() }
+    ExitConfirmation(discard, { discard = false }, close)
+    BackHandler { cancel() }
     Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().imePadding().padding(16.dp)) {
-        var discard by remember { mutableStateOf(false) }
-        val cancel = {
-            if (name.isNotBlank() || userDate != null || count != (state.term?.weekCount ?: 20).toString() ||
-                campus != preferred || id != state.activeTableId) discard = true else close()
-        }
-        BackHandler { cancel() }
-        ExitConfirmation(discard, { discard = false }, close)
-        PageTitle("选择目标课表", cancel)
-        Text("选择已有课表会先比对课程，也可新建课表。",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp),
+        PageTitle(if (school == null) "导入日历" else "导入课表", cancel)
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(tables, key = { it.id }) { table ->
-                Card(onClick = { id = table.id }, modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = if (id == table.id)
-                        MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)) {
-                    Column(Modifier.padding(14.dp)) {
-                        Text((if (id == table.id) "✓ " else "") + table.name, style = MaterialTheme.typography.titleMedium)
-                        Text("${table.campus.label()} · ${table.term.startsOn} · ${table.term.weekCount} 周")
-                    }
-                }
-            }
+            if (termName != null) item { ImportHeading(termName) }
+            item { FormSection("导入到") }
             item {
-                OutlinedButton(onClick = { id = null }, Modifier.fillMaxWidth()) {
-                    Text(if (id == null) "✓ 新建课表" else "＋ 新建课表")
-                }
+                DestinationRow("新建课表", creating) { id = null; creating = true }
             }
-            if (id == null) item {
+            if (creating) item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FormSection("新建课表")
-                    OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("课表名称") }, singleLine = true)
+                    OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("课表名称") },
+                        singleLine = true, isError = duplicate)
+                    if (duplicate) Text("名称已使用", color = MaterialTheme.colorScheme.error)
+                    CampusPair(campus, preferred) { campus = it }
                     DateButton(start ?: state.today) { userDate = it.toString() }
+                    if (wrongTerm) Text("请选择 $termName 的开学日期", color = MaterialTheme.colorScheme.error)
                     OutlinedTextField(count, { count = it.filter(Char::isDigit).take(3) }, Modifier.fillMaxWidth(),
                         label = { Text("学期总周数") }, singleLine = true, isError = weeks == null || weeks <= 0)
-                    CampusPair(campus, preferred) { campus = it }
+                }
+            }
+            items(matches, key = { it.id }) { table ->
+                DestinationRow(table.name, table.id == id, "${table.campus.label()} · ${table.term.startsOn} 开学") {
+                    id = table.id
+                    creating = false
                 }
             }
         }
-        Button(onClick = {
-            val target = id?.let { ImportTarget.Existing(it) }
-                ?: ImportTarget.New(TableEdit.Create(name, start!!, weeks!!, campus))
-            preview(target)
-        }, modifier = Modifier.fillMaxWidth(), enabled = id != null ||
-            (start != null && weeks != null && weeks > 0 && name.isNotBlank())) {
-            Text(if (school && id != null) "比对并预览同步" else "预览并检查冲突")
+        Spacer(Modifier.height(10.dp))
+        Button({
+            preview(id?.let { ImportTarget.Existing(it) }
+                ?: ImportTarget.New(TableEdit.Create(name, start!!, weeks!!, campus)))
+        }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = target != null ||
+            (creating && !wrongTerm && !duplicate && start != null && weeks != null && weeks > 0 && name.isNotBlank())) {
+            Text(if (school == null) "预览课程" else if (id == null) "确认导入" else "检查更新")
         }
     }
 }
 
+@Composable
+internal fun DestinationRow(title: String, selected: Boolean, subtitle: String? = null, choose: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(onClick = choose, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
+        color = if (selected) scheme.primaryContainer else scheme.surface) {
+        Row(Modifier.padding(14.dp).heightIn(min = 26.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            RadioButton(selected, null)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
+        }
+    }
+}
+
+private val termFormat = Regex("""^(\d{4})-(\d{4}) 学年第 ([12]) 学期$""")
+
+@Composable
+internal fun ImportHeading(name: String) {
+    val title = name.replace(termFormat) {
+        "${it.groupValues[1]}–${it.groupValues[2]} · 第${it.groupValues[3]}学期"
+    }
+    Text(title, style = MaterialTheme.typography.titleMedium,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Start,
+        softWrap = true)
+}
+
+internal fun LocalDate.schoolTermName(): String {
+    val year = if (monthValue >= 8) this.year else this.year - 1
+    return "$year-${year + 1} 学年第 ${if (monthValue in 2..7) 2 else 1} 学期"
+}
+
 internal fun Campus.label() = if (this == Campus.FUTURE_CITY) "未来城" else "南望山"
+
+@Composable
+private fun ConflictSummary(conflicts: List<ImportConflict>) {
+    var expanded by remember(conflicts) { mutableStateOf(false) }
+    val pairs = remember(conflicts) { conflicts.map { it.incoming.name + " 与 " + it.other.name }.distinct() }
+    Text(pairs.take(2).joinToString("、") + (if (pairs.size > 2) "等" else "") + "时间重叠",
+        color = MaterialTheme.colorScheme.error)
+    TextButton({ expanded = !expanded }) { Text(if (expanded) "收起" else "查看 ${conflicts.size} 处冲突") }
+    if (expanded) conflicts.forEach { Text(it.incoming.label() + "\n与 " + it.other.label()) }
+}
 
 private fun ImportedLesson.label() =
     "${slot.date} ${slot.fixed.label(slot.firstPeriod, slot.lastPeriod)} · " +
@@ -336,36 +385,42 @@ private fun PreviewScreen(plan: ImportPreview, back: () -> Unit, send: (Schedule
     var include by remember(plan) { mutableStateOf(false) }
     var choice by remember(plan) { mutableStateOf(SyncChoice()) }
     val flagged = remember(plan) { plan.revisions.filter { it.conflicts.isNotEmpty() }.map { it.before.id }.toSet() }
-    var duplicatesOpen by remember(plan) { mutableStateOf(false) }
-    val additions = plan.lessons.size
+    var details by remember(plan) { mutableStateOf(false) }
+    val drafts = remember(plan) { plan.courses(true) }
+    val additions = drafts.size
     val conflicts = remember(plan) {
         flagged.size + plan.conflicting.size
     }
-    val count = remember(plan, include) { plan.selected(include).size }
+    val count = remember(plan, include) { plan.courses(include).size }
     var discard by remember { mutableStateOf(false) }
     val cancel = { if (choice != SyncChoice() || include) discard = true else back() }
     BackHandler { cancel() }
     ExitConfirmation(discard, { discard = false }, back)
     Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().padding(16.dp)) {
-        PageTitle("核对导入内容", cancel)
-        Text(plan.table.name + " · " + plan.table.campus.label(), style = MaterialTheme.typography.titleLarge)
-        Text("待新增 $additions 次课 · 可更新 ${plan.revisions.size} 门 · 可删除 ${plan.missing.size} 门")
-        Text("冲突 ${plan.conflicting.size} 次课 · 更新冲突 ${flagged.size} 门 · 重复跳过 ${plan.duplicates.size} 次")
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(plan.warnings) { Text(it, color = MaterialTheme.colorScheme.error) }
+        PageTitle(if (plan.isNew) "导入课表" else "同步课表", cancel)
+        Text(plan.table.name, style = MaterialTheme.typography.titleLarge)
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (additions > 0) item {
+                TextButton({ details = !details }) {
+                    Text("新增 $additions 门课程  " + if (details) "收起" else "查看")
+                }
+            }
+            if (details) items(drafts) {
+                Text(it.name, style = MaterialTheme.typography.titleMedium)
+                Text(it.summary(), style = MaterialTheme.typography.bodySmall)
+            }
+            items(plan.warnings.distinct()) { Text(it, color = MaterialTheme.colorScheme.error) }
             items(plan.revisions) { change ->
                 val id = change.before.id
                 Pick("更新 · ${change.after.name}", id, choice.updates, include || id !in flagged) {
                     choice = choice.copy(updates = it)
                 }
                 change.diffLines().forEach { Text(it) }
-                change.conflicts.forEach {
-                    Text("冲突 · " + it.incoming.label() + "\n与 " + it.other.label(),
-                        color = MaterialTheme.colorScheme.error)
-                }
+                if (change.conflicts.isNotEmpty()) ConflictSummary(change.conflicts)
             }
-            if (plan.missing.isNotEmpty()) item {
-                Text("以下课程未在本次教务结果中出现。请核对学期，确认退课后再勾选删除。", color = MaterialTheme.colorScheme.error)
+            if (plan.missing.isNotEmpty() || plan.linkable.isNotEmpty()) item {
+                Text("未匹配课程默认保留", style = MaterialTheme.typography.titleMedium)
             }
             items(plan.missing) { old ->
                 Pick("删除 · ${old.details.name}  ${old.details.summary()}", old.id, choice.removals) {
@@ -380,28 +435,19 @@ private fun PreviewScreen(plan: ImportPreview, back: () -> Unit, send: (Schedule
                     choice = choice.copy(links = it)
                 }
             }
-            items(plan.conflicts) {
-                Text("冲突 · " + it.incoming.label() + "\n" +
-                    (if (it.otherIsExisting) "已有 " else "本批 ") + it.other.label(),
-                    color = MaterialTheme.colorScheme.error)
-            }
-            items(plan.lessons) {
-                Text((if (!include && it in plan.conflicting) "跳过 · " else "") + it.label())
-            }
-            if(plan.duplicates.isNotEmpty()) item { TextButton({ duplicatesOpen=!duplicatesOpen }) { Text("重复课次 · ${plan.duplicates.size} "+if(duplicatesOpen)"收起" else "展开") } }
-            if(duplicatesOpen) items(plan.duplicates) { Text("重复，跳过 · " + it.label()) }
+            if (plan.conflicts.isNotEmpty()) item { ConflictSummary(plan.conflicts) }
         }
         if (conflicts > 0) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Checkbox(include, {
                 include = it
                 if (!it) choice = choice.copy(updates = choice.updates - flagged)
             })
-            Text("保留冲突课次，更新仍需勾选")
+            Text("允许导入时间重叠的课程")
         }
-        Text("将新增 $count 次课 · 更新 ${choice.updates.size} 门 · 删除 ${choice.removals.size} 门 · 关联 ${choice.links.size} 门")
+        if (!include && plan.conflicting.isNotEmpty()) Text("将跳过 ${plan.conflicting.size} 次冲突课程")
         val noChanges = additions == 0 && plan.revisions.isEmpty() && plan.missing.isEmpty() && plan.linkable.isEmpty()
         if (noChanges) {
-            Text("没有需要同步的课程。", color = MaterialTheme.colorScheme.primary)
+            Text(if (plan.warnings.isEmpty()) "课表已是最新" else "没有可导入的变化", color = MaterialTheme.colorScheme.primary)
             Button(done, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("返回课表") }
         } else Button(onClick = { send(ScheduleAction.ConfirmImport(include, choice)) },
             enabled = count > 0 || choice != SyncChoice(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
@@ -415,6 +461,7 @@ internal fun Revision.diffLines():List<String> = buildList {
     fun diff(label:String,a:String?,b:String?) {
         if(a!=b) add("$label  "+a.orEmpty().ifBlank { "未填" }+" → "+b.orEmpty().ifBlank { "未填" })
     }
+    diff("未排课周次",old.pendingWeeks,after.pendingWeeks)
     diff("课程名称",old.name,after.name)
     diff("教师",old.teacher,after.teacher)
     diff("学分",old.info.credits,after.info.credits)
@@ -437,9 +484,9 @@ internal fun Revision.diffLines():List<String> = buildList {
     }
 }
 
-private fun CourseDraft.summary() = listOfNotNull(teacher, info.summary().takeIf { it.isNotBlank() }, meetings.joinToString("；") {
+private fun CourseDraft.summary() = listOfNotNull(teacher, pendingWeeks?.ifBlank { "未排课" }, info.summary().takeIf { it.isNotBlank() }, meetings.joinToString("；") {
     "周${"一二三四五六日"[it.day.value - 1]} ${it.fixed.label(it.firstPeriod, it.lastPeriod)} " +
-        "${it.weeks.sorted().joinToString(",")}周 ${it.campus?.label() ?: "跟随课表"} ${it.room.orEmpty()}"
+        "${it.weeks.compactWeeks()}周 ${it.campus?.label() ?: "跟随课表"} ${it.room.orEmpty()}"
 }).joinToString(" · ")
 
 @Composable

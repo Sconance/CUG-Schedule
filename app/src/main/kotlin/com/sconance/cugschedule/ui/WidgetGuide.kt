@@ -55,8 +55,12 @@ internal fun WidgetGuide() {
     val labels=linkedMapOf(WidgetKind.NEXT to "当前或下一节 · 2×1",WidgetKind.TODAY to "今日剩余 · 2×2",
         WidgetKind.CLOCK to "今日全部 · 4×2",WidgetKind.AGENDA to "近日课程 · 4×2",
         WidgetKind.WEEK to "本周课表 · 4×4",WidgetKind.EXAMS to "下一场考试 · 4×2")
-    Text("长按桌面空白处 → 小部件（添加工具）→ CUG 课程表。拖到桌面后选择课表并保存。")
-    Text("长按小部件拖动边框调整大小。点 ⋯ 修改外观，点课程查看详情，点页码翻页。周课表可点左右箭头切周，次日回到本周。")
+    var tutorial by remember { mutableStateOf(false) }
+    TextButton({ tutorial = !tutorial }) { Text(if (tutorial) "收起教程" else "如何添加小部件？") }
+    if (tutorial) {
+        Text("长按桌面空白处 → 小部件（添加工具）→ CUG 课程表。拖到桌面后选择课表并保存。")
+        Text("长按小部件拖动边框调整大小。点 ⋯ 修改外观，点课程查看详情，点页码翻页。周课表可点左右箭头切周，次日回到本周。")
+    }
     if(installed.values.any { it.isNotEmpty() }) {
         FormSection("已添加")
         labels.forEach { (kind,label) -> installed[kind]?.forEachIndexed { index,id ->
@@ -66,11 +70,12 @@ internal fun WidgetGuide() {
         } }
     }
     FormSection("布局预览")
+    val sample = remember { sampleWeek() }
     labels.forEach { (kind,label) ->
         val (w,h)=kind.sizing
         val preview by produceState<android.graphics.Bitmap?>(null,kind) {
             value=withContext(Dispatchers.Default) {
-                val week=sampleWeek()
+                val week=sample
                 val now=week.monday.atTime(8,0)
                 drawScheduleWidget(kind,week,now,sampleColors,WidgetStyle(null,-1,96,16),w,h,1.6f,exam=sampleExam(now)).first
             }
@@ -84,7 +89,9 @@ internal fun WidgetGuide() {
         }
         preview?.let { Image(it.asImageBitmap(),label,Modifier.width(w.dp).height(h.dp)) }
     }
-    FormSection("常见问题")
+    var faq by remember { mutableStateOf(false) }
+    TextButton({ faq = !faq }) { Text(if (faq) "收起常见问题" else "常见问题与刷新") }
+    if (!faq) return
     Text("今日剩余包含正在上的课。近日课程可设 1 至 7 天。考试倒计时可跟随课表或独立选择多个考试表。")
     Text("可以添加多个小部件，分别选课表和透明度。浅色壁纸建议提高背景不透明度。")
     Text("内容没更新？先核对默认课表、开学日期和电池后台限制，再点下方刷新。")

@@ -45,7 +45,9 @@ data class CourseDraft(
     val name: String,
     val meetings: List<Meeting>,
     val teacher: String? = null,
-    val info: CourseInfo = CourseInfo()
+    val info: CourseInfo = CourseInfo(),
+    // Non-null only for explicitly unscheduled courses. Empty means weeks unknown.
+    val pendingWeeks: String? = null
 ) : java.io.Serializable
 
 data class Course(val id: String, val details: CourseDraft, val changes: List<LessonChange> = emptyList(),

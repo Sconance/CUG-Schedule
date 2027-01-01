@@ -24,7 +24,8 @@ internal fun ExamEditor(active: Timetable?, entries: List<ExamTable>, current: E
                         original: Exam?, close: () -> Unit, linked: Timetable?, preferredDate: LocalDate?, save: (ExamTable, Exam) -> Unit) {
     val parsed = original?.timed()
     var create by rememberSaveable { mutableStateOf(current == null) }
-    var title by rememberSaveable { mutableStateOf(active?.let { "${it.name} · 考试" } ?: "我的考试") }
+    var title by rememberSaveable { mutableStateOf("") }
+    var associate by rememberSaveable { mutableStateOf(false) }
     val target = current.takeUnless { create }
     val source = if (create) active else linked
     val knownDate = remember(target) { target?.rows?.firstNotNullOfOrNull { it.timed()?.date } }
@@ -66,8 +67,8 @@ internal fun ExamEditor(active: Timetable?, entries: List<ExamTable>, current: E
     var keep by rememberSaveable { mutableStateOf(original != null && parsed == null) }
     var more by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val initial = rememberSaveable { listOf(fields, date, from, to, keep, create, title) }
-    val dirty = initial != listOf(fields, date, from, to, keep, create, title)
+    val initial = rememberSaveable { listOf(fields, date, from, to, keep, create, title, associate) }
+    val dirty = initial != listOf(fields, date, from, to, keep, create, title, associate)
     var discard by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }
@@ -96,7 +97,13 @@ internal fun ExamEditor(active: Timetable?, entries: List<ExamTable>, current: E
             if (target == null) {
                 OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("考试表名称") },
                     singleLine = true, isError = duplicate)
-                Text(if (duplicate) "已有同名考试表，请修改名称" else if (active == null) "独立保存" else "保存后关联「${active.name}」")
+                if (duplicate) Text("已有同名考试表，请修改名称", color = MaterialTheme.colorScheme.error)
+                if (active != null) {
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Checkbox(associate, { associate = it })
+                        Text("关联「${active.name}」")
+                    }
+                }
             } else Text("保存到「${target.name}」 · 关联 ${target.targets.size} 张课表")
             field("kcmc")
             if (semester == null || (original != null && target.rows.size == 1)) {
@@ -122,7 +129,7 @@ internal fun ExamEditor(active: Timetable?, entries: List<ExamTable>, current: E
                     ClockField(to, "结束", Modifier.weight(1f)) { to = it }
                 }
                 if (from >= to) Text("结束时间需晚于开始时间", color = MaterialTheme.colorScheme.error)
-                if (source != null && source.term.weekOn(date) == null) Text("日期超出关联课表的学期，仍可在考试安排查看。")
+                if ((!create || associate) && source != null && source.term.weekOn(date) == null) Text("日期超出关联课表的学期，仍可在考试安排查看。")
             }
             HorizontalDivider()
             FormSection("考试地点")
@@ -136,7 +143,7 @@ internal fun ExamEditor(active: Timetable?, entries: List<ExamTable>, current: E
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Button({
-            val book = target ?: ExamTable(title.trim(), emptyList(), setOfNotNull(active?.id))
+            val book = target ?: ExamTable(title.trim(), emptyList(), if (associate) setOfNotNull(active?.id) else emptySet())
             val values = fields.mapValues { it.value.trim() }.toMutableMap()
             if (!keep) values["kssj"] = "$date($from-$to)"
             else if (original == null || parsed != null) values["kssj"] = "待定"

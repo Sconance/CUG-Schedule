@@ -59,13 +59,17 @@ import androidx.compose.ui.graphics.toArgb
 internal fun DisplayOptions.color(id: String, name: String) =
     colors[id]?.let { Color(it) } ?: palette[Math.floorMod(name.hashCode(), palette.size)]
 
-internal val palette = listOf(0xFF2966DE, 0xFFE99316, 0xFF008975, 0xFFCE4277,
-    0xFF8051DC, 0xFF72A12B, 0xFF009EC8, 0xFFE56035,
-    0xFF4E51BA, 0xFFB54CAF, 0xFF9B702D, 0xFF148E49).map { Color(it) }
+// Alternate cool and warm hues early, then vary lightness as the timetable fills.
+internal val palette = listOf(
+    0xFF2678E8, 0xFFF28D24, 0xFF009C82, 0xFFE74984,
+    0xFF7953D6, 0xFF84AD21, 0xFF00A7CC, 0xFFEB5144,
+    0xFF424EB3, 0xFFD2A10C, 0xFF229344, 0xFFB646C2,
+    0xFF096480, 0xFFBA6238, 0xFF41B99D, 0xFFA42C59,
+    0xFF8990F5, 0xFF628234, 0xFF50B6EF, 0xFFFF785D
+).map { Color(it) }
 
-// Keep the original twelve positions. Alternate hue, saturation and brightness for larger tables.
 private fun automaticColors(count: Int, scheme: Int): List<Int> {
-    val slots = palette.mapIndexedTo(linkedSetOf()) { i, color ->
+    val slots = (if (scheme == 0) palette else palette.take(12)).mapIndexedTo(linkedSetOf()) { i, color ->
         if (scheme == 0) color.toArgb() else {
             val center = when (scheme) { 1 -> 185; 2 -> 39; else -> 284 }
             Color.hsv((center + 360 + (i * 5 % 12 - 6) * 13) % 360f,
@@ -490,8 +494,7 @@ private fun EmptySchedule(importAction: (() -> Unit)?, tables: (() -> Unit)?) {
                         color = scheme.onPrimaryContainer, fontSize = 32.sp, fontWeight = FontWeight.Bold)
                 }
                 Text("从这里开始你的课表", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-                Text("导入地大教务课表，或手动添加课程。", color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                importAction?.let { Button(it, Modifier.fillMaxWidth()) { Text("导入与同步") } }
+                importAction?.let { Button(it, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("导入课表") } }
                 tables?.let { TextButton(it) { Text("课表管理") } }
             }
         }

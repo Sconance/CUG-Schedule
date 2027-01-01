@@ -61,7 +61,7 @@ internal const val GRID_SCRIPT = """
 private val hours = Regex("""\((\d{1,2})(?:-(\d{1,2}))?节\)(.+)""")
 private val segment = Regex("""第?(\d{1,3})(?:-(\d{1,3}))?周?(?:\(([单双])周?\))?""")
 
-class CugSource(private val json: String) : ScheduleSource {
+class CugSource(private val json: String, val year: Int? = null, val semester: Int? = null) : ScheduleSource {
     override fun parse(table: Timetable): ParsedSchedule {
         if (json.length > MAX_BYTES) throw ImportError("课表过大")
         val grid = JSONObject(json)
@@ -74,6 +74,7 @@ class CugSource(private val json: String) : ScheduleSource {
         val rows = grid.getJSONArray("rows")
         if (rows.length() == 0) throw ImportError("请查询目标学期并切换到表格视图")
         val lessons = mutableListOf<ImportedLesson>()
+        val pending = mutableListOf<CourseDraft>()
         var complete = true
         var budget = 50000
         val warnings = linkedSetOf<String>()
@@ -88,6 +89,18 @@ class CugSource(private val json: String) : ScheduleSource {
             }
             try {
                 require(name.isNotEmpty())
+                fun value(key: String) = if (row.isNull(key)) "" else row.optString(key).trim()
+                val info = CourseInfo(value("credits").removeSuffix("学分").trim().replace('．', '.'),
+                    value("code"), value("teachingClass"), value("assessment"), value("notes")).let {
+                    if (it.validCredits) it else {
+                        warnings.add("$name 学分格式无法识别，已留空")
+                        it.copy(credits = "")
+                    }
+                }
+                if (row.has("pendingWeeks")) {
+                    pending.add(CourseDraft(name, emptyList(), value("teacher").ifBlank { null }, info.normalized(), value("pendingWeeks")))
+                    continue
+                }
                 val day = DayOfWeek.of(row.getString("cell").substringBefore('-').toInt())
                 val raw = row.getString("time").replace(Regex("""[\s\u00a0]"""), "")
                     .replace('（','(').replace('）',')').replace('，',',').replace('、',',')
@@ -108,14 +121,6 @@ class CugSource(private val json: String) : ScheduleSource {
                     }))
                 }
                 require(weeks.isNotEmpty())
-                fun value(key: String) = if (row.isNull(key)) "" else row.optString(key).trim()
-                val info = CourseInfo(value("credits").removeSuffix("学分").trim().replace('．', '.'),
-                    value("code"), value("teachingClass"), value("assessment"), value("notes")).let {
-                    if (it.validCredits) it else {
-                        warnings.add("$name 学分格式无法识别，已留空")
-                        it.copy(credits = "")
-                    }
-                }
                 val location = row.optString("room").trim()
                 val hint = (row.optString("campus") + " " + location).replace(Regex("""[\s\u00a0]"""), "")
                 val campus = when {
@@ -145,6 +150,6 @@ class CugSource(private val json: String) : ScheduleSource {
             }
             if (lessons.size > MAX_ROWS) throw ImportError("课程过多，请检查查询结果")
         }
-        return ParsedSchedule(lessons, warnings.toList(), complete)
+        return ParsedSchedule(lessons, warnings.toList(), complete, pending.distinct())
     }
 }

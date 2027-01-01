@@ -6,7 +6,7 @@ import java.util.UUID
 internal fun CourseDraft.validate(term: Term, campus: Campus, allowOverlap: Boolean = false): CourseResult.Failed? {
     if (!info.validCredits) return CourseResult.Failed(CourseIssue.CREDITS)
     if (name.isBlank()) return CourseResult.Failed(CourseIssue.NAME)
-    if (meetings.isEmpty()) return CourseResult.Failed(CourseIssue.NO_MEETINGS)
+    if (meetings.isEmpty() != (pendingWeeks != null)) return CourseResult.Failed(CourseIssue.NO_MEETINGS)
     meetings.forEachIndexed { i, m ->
         val limit = (m.campus ?: campus).scheduleOn(term.firstMonday).periods.size
         if (m.fixed?.let { !it.valid } ?: (m.firstPeriod !in 1..limit || m.lastPeriod !in m.firstPeriod..limit))

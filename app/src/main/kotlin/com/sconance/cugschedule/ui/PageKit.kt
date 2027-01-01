@@ -16,7 +16,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.sconance.cugschedule.contract.Campus
 
@@ -30,17 +29,19 @@ internal fun defaultCampus(): Campus =
 @Composable
 internal fun CampusPair(selected: Campus, default: Campus, select: (Campus) -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().selectableGroup().background(scheme.surfaceVariant.copy(alpha = .65f),
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).selectableGroup().background(scheme.surfaceVariant.copy(alpha = .65f),
         RoundedCornerShape(18.dp)).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Campus.entries.forEach { campus ->
             val active = campus == selected
-            Box(Modifier.weight(1f).clip(RoundedCornerShape(15.dp))
+            Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(15.dp))
                 .background(if (active) scheme.primary else Color.Transparent)
                 .selectable(active, role = Role.RadioButton) { select(campus) }
                 .heightIn(min = 48.dp).padding(4.dp), contentAlignment = Alignment.Center) {
-                Text(campus.label() + if (campus == default) "（全局默认）" else "",
-                    style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
-                    color = if (active) scheme.onPrimary else scheme.onSurface)
+                val ink = if (active) scheme.onPrimary else scheme.onSurface
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(campus.label(), style = MaterialTheme.typography.labelLarge, color = ink)
+                    if (campus == default) Text("（全局默认）", style = MaterialTheme.typography.labelSmall, color = ink)
+                }
             }
         }
     }

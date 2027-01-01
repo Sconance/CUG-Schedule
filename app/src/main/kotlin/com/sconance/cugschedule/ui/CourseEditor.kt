@@ -64,13 +64,13 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
             val extra = page == Editor.ExtraPicker
             val rows = remember(week.courses, week.term, extra) {
                 week.courses.sortedBy { it.details.name }.flatMap { course ->
-                    if (extra) listOf(course to null) else course.records(week.term).map { course to it }
+                    if (extra) listOfNotNull((course to null).takeIf { course.details.pendingWeeks == null }) else course.records(week.term).map { course to it }
                 }
             }
             FormPageDialog(onDismissRequest = close, title = { Text(if (extra) "选择补课课程" else "调停补课记录") },
                 confirmButton = { TextButton(close) { Text("关闭") } }, text = {
                     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (rows.isEmpty()) item { Text("暂无调整记录") }
+                        if (rows.isEmpty()) item { Text(if (extra) "暂无已排课课程" else "暂无调整记录") }
                         items(rows) { (course, record) ->
                             val change = record?.change
                             val label = when (change?.kind) {
@@ -112,6 +112,8 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
             val courses = remember(index, query) {
                 index.filterValues { it.courseMatch(query) }.keys.toList()
             }
+            var expanded by rememberSaveable { mutableStateOf(false) }
+            val (placed, pending) = remember(courses) { courses.partition { it.details.pendingWeeks == null } }
             FormPageDialog(onDismissRequest = close, title = { Text("课程管理 · ${week.courses.size} 门") },
                 confirmButton = { Button({ open(Editor.Form(null, seed)) }) { Text("＋ 添加课程") } },
                 dismissButton = { TextButton(close) { Text("关闭") } }, text = {
@@ -122,14 +124,22 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
 
                         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (courses.isEmpty()) item { Text(if (query.isBlank()) "当前课表还没有课程" else "没有匹配课程") }
-                            items(courses, key = { it.id }) { course ->
+                            val shown = if (expanded || query.isNotBlank()) placed + pending else placed
+                            items(shown.size + if (pending.isEmpty()) 0 else 1) { index ->
+                                if (pending.isNotEmpty() && index == placed.size) {
+                                    TextButton({ expanded = !expanded }, Modifier.fillMaxWidth(), enabled = query.isBlank()) {
+                                        Text("未排课 · ${pending.size}  " + if (expanded || query.isNotBlank()) "▴" else "▾")
+                                    }
+                                    return@items
+                                }
+                                val course = shown[if (index > placed.size) index - 1 else index]
                                 val draft = course.details
                                 Card(onClick = { open(Editor.Detail(course.id)) }, modifier = Modifier.fillMaxWidth(),
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Column(Modifier.weight(1f)) {
                                             Text(draft.name, style = MaterialTheme.typography.titleMedium)
-                                            Text(listOfNotNull(draft.teacher, "${draft.meetings.size} 个时段",
+                                            Text(listOfNotNull(draft.teacher, draft.pendingWeeks?.ifBlank { "未排课" } ?: "${draft.meetings.size} 个时段",
                                                 if (course.changes.isNotEmpty()) "${course.changes.size} 条变动" else null).joinToString(" · "),
                                                 style = MaterialTheme.typography.bodySmall)
                                         }
@@ -177,61 +187,65 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             draft.teacher?.let { Text("教师 · $it") }
                             CourseInfoText(draft.info)
-                            CourseProgress(course, week, exams, jump, inspect)
-                            CourseReminder(week.term.timetableId,course.id)
-                            FormSection("常规上课安排")
-                            draft.meetings.forEach { m ->
-                                Text("周${days[m.day.value-1]} ${m.fixed.label(m.firstPeriod, m.lastPeriod)} · ${(m.campus ?: week.campus).label()}")
-                                m.room?.let { Text("教室 · $it") }
-                                Text("${m.weeks.compactWeeks()} 周", style = MaterialTheme.typography.bodySmall)
-                            }
-                            HorizontalDivider()
-                            FormSection("单次课程调整")
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                TextButton({ selectedWeek-- }, enabled = selectedWeek > 1) { Text("‹ 上周") }
-                                Text("第 $selectedWeek 周", Modifier.padding(top = 12.dp))
-                                TextButton({ selectedWeek++ }, enabled = selectedWeek < week.term.weekCount) { Text("下周 ›") }
-                            }
-                            val scheduled = (draft.meetings.flatMap { it.weeks } +
-                                course.changes.mapNotNull { it.target?.date?.let(week.term::weekOn) }).distinct().sorted()
-                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                scheduled.forEach { n -> FilterChip(n == selectedWeek, { selectedWeek = n }, { Text("$n") }) }
-                            }
-                            if (occurrences.isEmpty()) Text("本周没有实际课次")
-                            occurrences.forEach { lesson ->
-                                Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
-                                    color = MaterialTheme.colorScheme.surfaceVariant) {
-                                    Column(Modifier.padding(10.dp)) {
-                                        val time = if (lesson.fixed == null) lesson.slot().time(week.campus) else null
-                                        Text("${lesson.date} · ${lesson.fixed.label(lesson.firstPeriod, lesson.lastPeriod)}")
-                                        Text(listOfNotNull(time?.let { "${it.start}–${it.end}" },
-                                            (lesson.campus ?: week.campus).label(), lesson.room).joinToString(" · "),
-                                            style = MaterialTheme.typography.bodySmall)
-                                        Row {
-                                            TextButton({ open(Editor.Once(course, lesson.slot(), lesson.occurrenceId)) }) { Text("调课") }
-                                            TextButton({ open(Editor.Confirm("取消 ${lesson.date} 的这一次课程？",
-                                                CourseEdit.Cancel(course.id, lesson.occurrenceId))) }) { Text("停课") }
+                            if (draft.pendingWeeks != null) {
+                                Text(draft.pendingWeeks.ifBlank { "暂未排课" })
+                            } else {
+                                CourseProgress(course, week, exams, jump, inspect)
+                                CourseReminder(week.term.timetableId,course.id)
+                                FormSection("常规上课安排")
+                                draft.meetings.forEach { m ->
+                                    Text("周${days[m.day.value-1]} ${m.fixed.label(m.firstPeriod, m.lastPeriod)} · ${(m.campus ?: week.campus).label()}")
+                                    m.room?.let { Text("教室 · $it") }
+                                    Text("${m.weeks.compactWeeks()} 周", style = MaterialTheme.typography.bodySmall)
+                                }
+                                HorizontalDivider()
+                                FormSection("单次课程调整")
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    TextButton({ selectedWeek-- }, enabled = selectedWeek > 1) { Text("‹ 上周") }
+                                    Text("第 $selectedWeek 周", Modifier.padding(top = 12.dp))
+                                    TextButton({ selectedWeek++ }, enabled = selectedWeek < week.term.weekCount) { Text("下周 ›") }
+                                }
+                                val scheduled = (draft.meetings.flatMap { it.weeks } +
+                                    course.changes.mapNotNull { it.target?.date?.let(week.term::weekOn) }).distinct().sorted()
+                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    scheduled.forEach { n -> FilterChip(n == selectedWeek, { selectedWeek = n }, { Text("$n") }) }
+                                }
+                                if (occurrences.isEmpty()) Text("本周没有实际课次")
+                                occurrences.forEach { lesson ->
+                                    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
+                                        color = MaterialTheme.colorScheme.surfaceVariant) {
+                                        Column(Modifier.padding(10.dp)) {
+                                            val time = if (lesson.fixed == null) lesson.slot().time(week.campus) else null
+                                            Text("${lesson.date} · ${lesson.fixed.label(lesson.firstPeriod, lesson.lastPeriod)}")
+                                            Text(listOfNotNull(time?.let { "${it.start}–${it.end}" },
+                                                (lesson.campus ?: week.campus).label(), lesson.room).joinToString(" · "),
+                                                style = MaterialTheme.typography.bodySmall)
+                                            Row {
+                                                TextButton({ open(Editor.Once(course, lesson.slot(), lesson.occurrenceId)) }) { Text("调课") }
+                                                TextButton({ open(Editor.Confirm("取消 ${lesson.date} 的这一次课程？",
+                                                    CourseEdit.Cancel(course.id, lesson.occurrenceId))) }) { Text("停课") }
+                                            }
                                         }
                                     }
                                 }
-                            }
-                            OutlinedButton({ open(Editor.Once(course,
-                                LessonSlot(week.term.firstMonday.plusWeeks(selectedWeek-1L), 1, 2, null), null)) },
-                                Modifier.fillMaxWidth()) { Text("＋ 新增补课") }
-                            HorizontalDivider()
-                            Text("调停补课记录 · ${records.size}", style = MaterialTheme.typography.titleMedium)
-                            if (records.isEmpty()) Text("暂无调整记录", style = MaterialTheme.typography.bodySmall)
-                            records.forEach { record ->
-                                val change = record.change
-                                val label = when (change.kind) {
-                                    ChangeKind.MOVED -> "调课"
-                                    ChangeKind.CANCELLED -> "停课"
-                                    ChangeKind.EXTRA -> "补课"
+                                OutlinedButton({ open(Editor.Once(course,
+                                    LessonSlot(week.term.firstMonday.plusWeeks(selectedWeek-1L), 1, 2, null), null)) },
+                                    Modifier.fillMaxWidth()) { Text("＋ 新增补课") }
+                                HorizontalDivider()
+                                Text("调停补课记录 · ${records.size}", style = MaterialTheme.typography.titleMedium)
+                                if (records.isEmpty()) Text("暂无调整记录", style = MaterialTheme.typography.bodySmall)
+                                records.forEach { record ->
+                                    val change = record.change
+                                    val label = when (change.kind) {
+                                        ChangeKind.MOVED -> "调课"
+                                        ChangeKind.CANCELLED -> "停课"
+                                        ChangeKind.EXTRA -> "补课"
+                                    }
+                                    val summary = listOfNotNull(record.original?.slot()?.description(), change.target?.description()).joinToString(" → ")
+                                    Text("$label · $summary")
+                                    TextButton({ open(Editor.Confirm("撤销「${draft.name}」的$label？\n$summary",
+                                        CourseEdit.Undo(course.id, change.occurrenceId))) }) { Text("撤销$label") }
                                 }
-                                val summary = listOfNotNull(record.original?.slot()?.description(), change.target?.description()).joinToString(" → ")
-                                Text("$label · $summary")
-                                TextButton({ open(Editor.Confirm("撤销「${draft.name}」的$label？\n$summary",
-                                    CourseEdit.Undo(course.id, change.occurrenceId))) }) { Text("撤销$label") }
                             }
                             HorizontalDivider()
                             TextButton({ open(Editor.Confirm("删除「${draft.name}」的全部课次及调课记录？", CourseEdit.Delete(course.id))) }) {
@@ -285,7 +299,7 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
             FormPageDialog(onDismissRequest = cancel, title = { Text(if (course == null) "添加课程" else "编辑整门课") },
                 text = {
                     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        FormSection("基本信息")
+
                         OutlinedTextField(draft.name, { draft = draft.copy(name = it) }, Modifier.fillMaxWidth(), label = { Text("课程名称") }, singleLine = true)
                         OutlinedTextField(draft.teacher.orEmpty(), { draft = draft.copy(teacher = it) }, Modifier.fillMaxWidth(), label = { Text("老师") }, singleLine = true)
                         draft.meetings.forEachIndexed { i, m ->
@@ -308,14 +322,17 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                             }
                             var customWeeks by remember(i) { mutableStateOf(false) }
                             val allowed = all.filter { n -> week.term.firstMonday.plusWeeks(n - 1L).with(m.day) >= week.term.startsOn }.toSet()
-                            Text("上课周次 · " + when {
+                            var showWeeks by remember(i) { mutableStateOf(false) }
+                            TextButton({ showWeeks = !showWeeks }) {
+                                Text("上课周次 · " + when {
                                 m.weeks.isEmpty() -> "尚未选择"
                                 m.weeks == allowed -> "全部教学周"
                                 m.weeks == all.teachingWeeks(WeekPattern.ODD).intersect(allowed) -> "全部单周"
                                 m.weeks == all.teachingWeeks(WeekPattern.EVEN).intersect(allowed) -> "全部双周"
-                                else -> m.weeks.sorted().joinToString(",") + " 周"
-                            })
-                            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                else -> m.weeks.compactWeeks() + " 周"
+                            } + if (showWeeks) " ▴" else " ▾")
+                            }
+                            if (showWeeks || m.weeks.isEmpty()) FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 WeekPattern.entries.forEach { mode ->
                                     TextButton({ update(m.copy(weeks = all.teachingWeeks(mode).intersect(allowed))); customWeeks = false }) {
                                         Text(when (mode) { WeekPattern.ALL -> "全选"; WeekPattern.ODD -> "单周"; WeekPattern.EVEN -> "双周" })
@@ -324,7 +341,7 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                                 TextButton(enabled = week.week in 1..week.term.weekCount, onClick = { update(m.copy(weeks = setOf(week.week).intersect(allowed))); customWeeks = false }) { Text("仅第${week.week}周") }
                                 TextButton({ customWeeks = !customWeeks }) { Text(if (customWeeks) "收起自定义" else "自定义周次") }
                             }
-                            if (customWeeks) all.chunked(5).forEach { row ->
+                            if (customWeeks && (showWeeks || m.weeks.isEmpty())) all.chunked(5).forEach { row ->
                                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                                     row.forEach { w ->
                                         val on = w in m.weeks
@@ -337,11 +354,15 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                                     repeat(5-row.size) { Spacer(Modifier.weight(1f)) }
                                 }
                             }
-                            if (draft.meetings.size > 1) TextButton({
-                                draft = draft.copy(meetings = draft.meetings.filterIndexed { j, _ -> j != i })
-                            }) { Text("移除时段 ${i+1}") }
+                            if (draft.meetings.size > 1 || course?.changes.isNullOrEmpty()) TextButton({
+                                draft = draft.copy(pendingWeeks = if (draft.meetings.size == 1) initial.pendingWeeks.orEmpty() else null, meetings = draft.meetings.filterIndexed { j, _ -> j != i })
+                            }) { Text(if (draft.meetings.size == 1) "暂不排课" else "移除时段 ${i+1}") }
                         }
-                        OutlinedButton({ draft = draft.copy(meetings = draft.meetings + seed) }, Modifier.fillMaxWidth()) { Text("＋ 添加上课时间和地点") }
+                        draft.pendingWeeks?.let { weeks ->
+                            OutlinedTextField(weeks, { draft = draft.copy(pendingWeeks = it.take(100)) },
+                                Modifier.fillMaxWidth(), label = { Text("未排课 · 周次（可选）") }, singleLine = true)
+                        }
+                        OutlinedButton({ draft = draft.copy(pendingWeeks = null, meetings = draft.meetings + seed) }, Modifier.fillMaxWidth()) { Text("＋ 添加上课时间") }
                         HorizontalDivider()
                         CourseInfoFields(draft.info) { draft = draft.copy(info = it) }
                         if (course?.schoolName != null) Text("同步时保留手动修改")
@@ -426,8 +447,11 @@ private fun SlotFields(first: Int, last: Int, room: String?, limit: Int,
 @Composable
 private fun campusChoice(selected: Campus?, default: Campus, date: LocalDate, first: Int, last: Int,
                          fixed: ClassTime?, select: (Campus?) -> Unit): Int {
-    Text("上课校区")
-    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    var showCampus by remember { mutableStateOf(false) }
+    TextButton({ showCampus = !showCampus }) {
+        Text("校区 · " + (selected?.label() ?: "跟随课表（${default.label()}）") + if (showCampus) " ▴" else " ▾")
+    }
+    if (showCampus) FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         FilterChip(selected == null, { select(null) }, { Text("跟随课表（${default.label()}）") })
         Campus.entries.forEach { campus ->
             FilterChip(campus == selected, { select(campus) }, { Text(campus.label()) })
@@ -455,7 +479,7 @@ internal fun CourseInfoText(info: CourseInfo) {
 @Composable
 private fun CourseInfoFields(info: CourseInfo, change: (CourseInfo) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    TextButton({ expanded = !expanded }, Modifier.fillMaxWidth()) { Text(if (expanded) "收起详细课程信息" else "展开学分、课程代码等详细信息") }
+    TextButton({ expanded = !expanded }, Modifier.fillMaxWidth()) { Text(if (expanded) "收起更多信息" else "更多信息") }
     if (!expanded) {
         CourseInfoText(info)
         return

@@ -99,7 +99,7 @@ internal fun TableManager(state: ScheduleUiState, send: (ScheduleAction) -> Unit
         var name by remember(action, old?.id) { mutableStateOf(if (action == Operation.COPY) "${old?.name} 副本" else "") }
         var userDate by remember(action) { mutableStateOf<java.time.LocalDate?>(null) }
         val date = userDate ?: LocalUpdates.current.semester.start
-        var weeks by remember(action) { mutableStateOf((state.term?.weekCount ?: 20).toString()) }
+        var weeks by remember(action) { mutableStateOf("20") }
         val preferred = defaultCampus()
         var campus by remember(action) { mutableStateOf(preferred) }
         val initial = remember(action, old?.id) { listOf(name, weeks, campus) }

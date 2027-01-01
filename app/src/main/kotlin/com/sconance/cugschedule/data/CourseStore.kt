@@ -89,7 +89,7 @@ class LocalCourseStore(private val directory: File, private val showSamples: Boo
             Course(row.getString("id"), CourseDraft(row.getString("name"), meetings,
                 row.optString("teacher").ifBlank { null }, CourseInfo(
                     row.optString("credits"), row.optString("code"), row.optString("teachingClass"),
-                    row.optString("assessment"), row.optString("notes"))), exceptions,
+                    row.optString("assessment"), row.optString("notes")), row.optString("pendingWeeks").takeIf { row.has("pendingWeeks") }), exceptions,
                 row.optString("schoolName").ifBlank { null }, row.optBoolean("edited"),
                 if (row.has("sourceCode")) CourseInfo(code = row.optString("sourceCode"),
                     teachingClass = row.optString("sourceClass")) else null).let { if (row.optInt("keyVersion") >= 2) it else it.migrateKeys() }
@@ -120,7 +120,7 @@ class LocalCourseStore(private val directory: File, private val showSamples: Boo
                 .put("credits", details.info.credits).put("code", details.info.code)
                 .put("teachingClass", details.info.teachingClass).put("assessment", details.info.assessment)
                 .put("notes", details.info.notes)
-                .put("teacher", details.teacher).put("meetings", slots))
+                .put("pendingWeeks", details.pendingWeeks).put("teacher", details.teacher).put("meetings", slots))
         }
         return rows.toString()
     }

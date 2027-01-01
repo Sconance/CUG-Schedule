@@ -46,12 +46,14 @@ internal fun SettingsHub(state: ScheduleUiState, close: () -> Unit, tables: () -
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PageTitle("设置", close)
         FormSection("当前课表")
-        HubRow("管理全部课表", default?.let { "默认：${it.name}" } ?: "尚未设置默认课表", tables, mark = Mark.Calendar)
-        HubRow("课程管理与配色", "", courses, state.content is WeekContent.Ready, Mark.Calendar)
+        HubRow("课表管理", default?.let { "默认：${it.name}" } ?: "尚未设置默认课表", tables, mark = Mark.Calendar)
+        HubRow("课程管理", "", courses, state.content is WeekContent.Ready, Mark.Calendar)
         HubRow("调课记录", "", records, state.content is WeekContent.Ready, Mark.File)
         HubRow("学期统计",table?.name.orEmpty(),{ section="学期统计" },table!=null,Mark.File)
-        FormSection("全局外观")
-        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
+        FormSection("个性化")
+        var styleOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        HubRow("外观与主题", if (styleOpen) "收起" else theme.label, { styleOpen = !styleOpen }, mark = Mark.Palette)
+        if (styleOpen) Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlassStylePicker(LocalGlass.current) { glass -> style.edit { putBoolean("glass", glass) } }
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -61,28 +63,25 @@ internal fun SettingsHub(state: ScheduleUiState, close: () -> Unit, tables: () -
                 }
             }
         }
-        HubRow("课表显示设置", table?.name ?: "请先新建课表", { appearance = true }, table != null, mark = Mark.Palette)
-        HubRow("桌面小部件","添加、调整与使用教程",{ section="桌面小部件" },mark=Mark.Palette)
+        HubRow("课表显示", table?.name ?: "请先新建课表", { appearance = true }, table != null, mark = Mark.Palette)
+        HubRow("桌面小部件","",{ section="桌面小部件" },mark=Mark.Palette)
         FormSection("提醒")
-        HubRow("通知与提醒","课前、考试、倒计时与明日概览",{ section="通知与提醒" },mark=Mark.Calendar)
-        HubRow("权限与后台运行","通知、闹钟与故障排查",{section="权限与后台运行"})
-        FormSection("全局设置")
+        HubRow("通知与提醒","",{ section="通知与提醒" },mark=Mark.Calendar)
+        FormSection("通用")
         Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("默认校区与作息", style = MaterialTheme.typography.titleMedium)
+                Text("新课表默认校区", style = MaterialTheme.typography.titleMedium)
                 CampusPair(campus, campus) {
                     campus = it
                     prefs.edit { putString("defaultCampus", it.name) }
                 }
-                Text("仅用于新建课表",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("启动时恢复上次选择", style = MaterialTheme.typography.titleSmall)
-                    Text(if (last) "打开最近查看的课表" else "打开默认课表", style = MaterialTheme.typography.bodySmall)
+                    Text("启动时恢复上次课表", style = MaterialTheme.typography.titleSmall)
+                    if (!last) Text("打开默认课表", style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(last, { last = it; prefs.edit { putBoolean("restoreLast", it) } })
             }
@@ -118,15 +117,15 @@ internal fun ImportCenter(active: Timetable?, close: () -> Unit, school: () -> U
     Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         PageTitle("导入与同步", close)
-        Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primaryContainer,
+        if (active != null) Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primaryContainer,
             shape = MaterialTheme.shapes.large) {
             Column(Modifier.padding(16.dp)) {
                 Text("当前课表", style = MaterialTheme.typography.labelMedium)
-                Text(active?.name ?: "未选择课表", style = MaterialTheme.typography.titleLarge)
-                Text(active?.let { "${it.campus.label()} · ${it.term.weekCount} 周" } ?: "可在导入时新建课表")
+                Text(active.name, style = MaterialTheme.typography.titleLarge)
+                Text("${active.campus.label()} · ${active.term.weekCount} 周")
             }
         }
-        HubRow("教务课表导入 / 同步", "", school, mark = Mark.Calendar)
+        HubRow("教务课表导入", "", school, mark = Mark.Calendar)
         HubRow("教务考试导入", "", exams, mark = Mark.Exam)
         HubRow("ICS 日历导入", "", calendar, mark = Mark.File)
     }
