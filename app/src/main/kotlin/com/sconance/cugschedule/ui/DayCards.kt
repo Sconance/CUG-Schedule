@@ -7,9 +7,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sconance.cugschedule.contract.*
-import com.sconance.cugschedule.data.lessons
+import com.sconance.cugschedule.data.actualLessons
 import com.sconance.cugschedule.importer.*
 import java.time.*
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.*
 
 internal data class CardSpan(val top:Float,val bottom:Float,val lesson:Lesson?=null,val exam:ExamBlock?=null)
@@ -42,12 +43,24 @@ internal fun Course.matchesExam(e:Exam):Boolean {
 }
 
 @Composable
-internal fun CourseProgress(course:Course,week:WeekSchedule,exams:List<Exam>,jump:(LocalDate)->Unit,inspect:(Exam)->Unit) {
-    val now by produceState(LocalDateTime.now()) {
-        while(true){value=LocalDateTime.now();delay(60000-System.currentTimeMillis()%60000)}
+internal fun minuteClock(): LocalDateTime {
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val now by produceState(LocalDateTime.now(), owner) {
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                value = LocalDateTime.now()
+                delay(60000 - System.currentTimeMillis() % 60000)
+            }
+        }
     }
+    return now
+}
+
+@Composable
+internal fun CourseProgress(course:Course,week:WeekSchedule,exams:List<Exam>,jump:(LocalDate)->Unit,inspect:(Exam)->Unit) {
+    val now = minuteClock()
     val meetings=remember(course,week.term,week.campus) {
-        (1..week.term.weekCount).flatMap { course.lessons(week.term,it) }.mapNotNull { l ->
+        course.actualLessons(week.term).mapNotNull { l ->
             l.slot().time(week.campus)?.let { t-> l to t }
         }.sortedBy { (l,t)-> l.date.atTime(t.start) }
     }
@@ -61,7 +74,16 @@ internal fun CourseProgress(course:Course,week:WeekSchedule,exams:List<Exam>,jum
                 Text("下次上课  ${l.date}  ${t.start}  ${l.room.orEmpty()}  ›",maxLines=2,overflow=TextOverflow.Ellipsis)
             }
         }
+        var expanded by remember(course.id) { mutableStateOf(false) }
         Text("最后一次课  "+meetings.last().first.date,style=MaterialTheme.typography.bodySmall)
+        TextButton({ expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
+            Text(if (expanded) "收起课次" else "全部上课安排（${meetings.size}次）")
+        }
+        if (expanded) meetings.forEach { (l, t) ->
+            TextButton({ jump(l.date) }, contentPadding = PaddingValues(0.dp)) {
+                Text("${l.date}  ${t.start}–${t.end}  ${l.room.orEmpty()} ›")
+            }
+        }
     }
     exams.filter { course.matchesExam(it) && week.courses.count { c -> c.matchesExam(it) }==1 }.forEach { e->
         TextButton({inspect(e)},contentPadding=PaddingValues(0.dp)) {

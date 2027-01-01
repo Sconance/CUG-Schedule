@@ -18,6 +18,41 @@ internal data class SemesterDefault(val revision: Long, val start: LocalDate)
 internal val bundledSemester = SemesterDefault(1, LocalDate.of(2026, 8, 31))
 internal data class Release(val tag: String, val notes: String, val apk: ApkAsset? = null)
 internal data class ApkAsset(val url: String, val size: Long, val sha256: String)
+internal enum class UpdateSource(val label: String) { AUTO("自动"), GITHUB("GitHub"), GITEE("Gitee") }
+
+internal fun UpdateSource.sites() = when (this) {
+    UpdateSource.AUTO -> listOf(UpdateSource.GITHUB, UpdateSource.GITEE)
+    else -> listOf(this)
+}
+
+internal fun <T> UpdateSource.fetch(load: (UpdateSource) -> T): T {
+    for (site in sites()) {
+        try { return load(site) }
+        catch (e: Exception) {
+            if (e is java.util.concurrent.CancellationException || this != UpdateSource.AUTO || site == UpdateSource.GITEE) throw e
+        }
+    }
+    error("Missing endpoint")
+}
+
+internal const val MIRROR = "https://gitee.com/Sconance/CUG-Schedule"
+internal fun mirrorRelease(raw: String, beta: Boolean): Release? {
+    val json = JSONObject(raw)
+    val tag = "v" + json.getString("versionName")
+    require(versionParts(tag) != null && json.getInt("versionCode") > 0)
+    val preview = "-beta." in tag
+    require(json.getString("channel") == if (preview) "beta" else "stable")
+    if (preview && !beta) return null
+    val file = json.getJSONObject("apk")
+    val name = "CUG-Schedule-$tag.apk"
+    val path = "/releases/download/$tag/$name"
+    val hash = file.getString("sha256")
+    val size = file.getLong("size")
+    require(file.getString("name") == name && file.getString("github") == PROJECT_URL + path &&
+        file.getString("gitee") == MIRROR + path && hash.matches(Regex("[a-f0-9]{64}")) && size in 1L..134217728L)
+    return Release(tag, json.getString("changelog").take(12000), ApkAsset(PROJECT_URL + path, size, hash))
+}
+
 internal class RateLimited : java.io.IOException()
 
 private fun apkAsset(json: JSONObject, tag: String): ApkAsset? {
@@ -87,7 +122,7 @@ internal fun newestBetaOrStable(raw: String): Release? {
 private fun get(url: String, limit: Int): String? {
     val conn = URL(url).openConnection() as HttpURLConnection
     try {
-        conn.connectTimeout = 5500
+        conn.connectTimeout = 3000
         conn.readTimeout = 6500
         conn.instanceFollowRedirects = false
         conn.useCaches = false
@@ -110,13 +145,20 @@ private fun get(url: String, limit: Int): String? {
     } finally { conn.disconnect() }
 }
 
-internal fun latestRelease(): Release? =
-    if ("-beta." in BuildConfig.VERSION_NAME) get(BETA_API, 1048576)?.let(::newestBetaOrStable)
-    else get(RELEASE_API, 262144)?.let(::parseRelease)
+internal fun latestRelease(source: UpdateSource = UpdateSource.AUTO): Release? = source.fetch { site ->
+    val beta = "-beta." in BuildConfig.VERSION_NAME
+    if (site == UpdateSource.GITEE) mirrorRelease(requireNotNull(get("$MIRROR/raw/main/config/update.json", 131072)), beta)
+    else {
+        val release = if (beta) get(BETA_API, 1048576)?.let(::newestBetaOrStable)
+            else get(RELEASE_API, 262144)?.let(::parseRelease)
+        if (source == UpdateSource.AUTO && release?.apk == null) throw java.io.IOException("No asset")
+        release
+    }
+}
 
-internal fun refreshSemester(prefs: SharedPreferences): SemesterDefault {
-    val raw = requireNotNull(get(SEMESTER_API, 4096))
-    return prefs.acceptSemester(raw)
+internal fun refreshSemester(prefs: SharedPreferences, source: UpdateSource = UpdateSource.AUTO) = source.fetch { site ->
+    val url = if (site == UpdateSource.GITEE) "$MIRROR/raw/main/config/semester.json" else SEMESTER_API
+    prefs.acceptSemester(requireNotNull(get(url, 4096)))
 }
 
 internal fun SharedPreferences.acceptSemester(raw: String): SemesterDefault {

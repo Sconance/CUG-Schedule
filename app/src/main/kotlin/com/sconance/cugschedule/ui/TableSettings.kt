@@ -17,7 +17,7 @@ import java.time.LocalDate
 
 @Composable
 internal fun DateButton(date: LocalDate, select: (LocalDate) -> Unit) {
-    DateField(date, "开学日期", true, select)
+    DateField(date, "开学日期", true, select = select)
 }
 
 @Composable

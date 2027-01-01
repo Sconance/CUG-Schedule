@@ -23,11 +23,13 @@ class TableLifecycleTest {
         val context = object : ContextWrapper(base) {
             override fun getApplicationContext(): Context = this
             override fun getDataDir() = root
+            override fun getNoBackupFilesDir() = File(root, "no_backup").apply { mkdirs() }
             override fun getSharedPreferences(name: String, mode: Int) =
                 base.getSharedPreferences(prefix + name.also { names.add(it) }, mode)
             override fun deleteSharedPreferences(name: String) = base.deleteSharedPreferences(prefix + name)
         }
         try {
+            assertNotEquals(base.noBackupFilesDir.canonicalPath, context.noBackupFilesDir.canonicalPath)
             val store = LocalCatalogSettings(context, true)
             val repo = DemoScheduleRepository(catalogSettings = store)
             fun prefs(id: String) = context.getSharedPreferences("display-$id", 0)

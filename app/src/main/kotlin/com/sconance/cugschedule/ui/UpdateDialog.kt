@@ -26,6 +26,9 @@ internal fun UpdateDialog(release: Release, close: () -> Unit, refresh: () -> Un
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var stage by remember { mutableStateOf(Stage.OFFER) }
+    val source = LocalUpdates.current.source
+    var site by remember { mutableStateOf(source.sites().first()) }
+    var switching by remember { mutableStateOf(false) }
     var percent by remember { mutableIntStateOf(0) }
     var failure by remember { mutableStateOf("") }
     var file by remember { mutableStateOf<File?>(null) }
@@ -62,11 +65,13 @@ internal fun UpdateDialog(release: Release, close: () -> Unit, refresh: () -> Un
     fun download() {
         if (asset == null) { close(); refresh(); return }
         percent = 0
+        switching = false
+        site = source.sites().first()
         failure = ""
         stage = Stage.DOWNLOADING
         job = scope.launch {
             try {
-                file = downloadUpdate(context, release) { percent = it }
+                file = downloadUpdate(context, release, source, { switching = it != site; site = it }) { percent = it; if (it > 0) switching = false }
                 install()
             } catch (e: CancellationException) {
                 throw e
@@ -95,7 +100,7 @@ internal fun UpdateDialog(release: Release, close: () -> Unit, refresh: () -> Un
                 if (failure.isNotBlank()) Text(failure, color = MaterialTheme.colorScheme.error)
                 when (stage) {
                     Stage.DOWNLOADING -> {
-                        Text(if (percent == 100) "正在校验安装包…" else "正在从 GitHub 下载  $percent%")
+                        Text(if (switching) "正在切换至 Gitee…" else if (percent == 100) "正在校验安装包…" else "正在从 ${site.label} 下载  $percent%")
                         LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
                     }
                     Stage.PERMISSION -> Text("安装包已校验。请在系统设置中允许 CUG 课程表安装应用，返回后由你确认安装。")

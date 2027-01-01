@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Sconance/CUG-Schedule/releases/download/v0.4.0-beta.6/CUG-Schedule-v0.4.0-beta.6.apk"><strong>下载 Beta 6</strong></a> ·
+  <a href="https://github.com/Sconance/CUG-Schedule/releases/download/v0.4.0-beta.7/CUG-Schedule-v0.4.0-beta.7.apk"><strong>下载 Beta 7</strong></a> ·
   <a href="https://github.com/Sconance/CUG-Schedule/releases">版本发布</a> ·
   <a href="#快速上手">快速上手</a> ·
   <a href="docs/import.md">导入指南</a> ·
@@ -22,6 +22,13 @@
 | 经典课表 | 山岚玻璃 | 导入与同步 | 设置 |
 | :---: | :---: | :---: | :---: |
 | ![经典风格的七天课表](docs/screenshots/classic.png) | ![山岚背景与悬浮导航](docs/screenshots/glass.png) | ![教务课程、考试和 ICS 导入](docs/screenshots/import.png) | ![课表管理与显示设置](docs/screenshots/settings.png) |
+
+## 查课快捷操作
+
+- 点左上角周次，可按教学周或日历跳转。日历圆点标记课程和考试。
+- 再点一次选中的日期，按时间查看当天课程和考试。长按课程可调课、停课、补课或编辑。
+- 在「课程管理与搜索」中输入课程简称、教师、教室或课程代码。展开全部课次，点一行就能跳到当天。
+- 课表可选自适应、紧凑一屏或自定义高度。教室名可精简显示，详情保留完整地点。
 
 ## 主要功能
 
@@ -46,7 +53,7 @@
 
 ## 快速上手
 
-[下载 CUG 课程表 Beta 6](https://github.com/Sconance/CUG-Schedule/releases/tag/v0.4.0-beta.6)，在 Android 8.0 及以上设备打开 APK 安装。
+[下载 CUG 课程表 Beta 7](https://github.com/Sconance/CUG-Schedule/releases/tag/v0.4.0-beta.7)，在 Android 8.0 及以上设备打开 APK 安装。
 
 1. 打开 **课表右上角 ⋮ → 导入与同步 → 教务课表导入 / 同步**，在应用内登录地大信息门户。
 2. 从门户进入 **教务管理 → 学生个人课表**，选好学年和学期，以表格视图查询，点击 **导入当前课表**。
@@ -57,11 +64,11 @@
 
 ## 版本与学期更新
 
-首次打开可选择自动或手动检查版本和学期配置。Beta 用户可收到新版 Beta 和正式版，正式版用户只收到正式版。发现新版时可先阅读更新内容，点击「立即更新」即可从 GitHub 在应用内下载安装包，并在校验通过后调用系统安装程序。进入「设置 → 关于」点击版本号可手动检查。开学日期可通过[学期配置](docs/updates.md)更新，只影响新建课表的预填值。
+首次打开可选择自动或手动检查版本和学期配置。Beta 用户可收到新版 Beta 和正式版，正式版用户只收到正式版。发现新版时可先阅读更新内容，点击「立即更新」即可在应用内下载安装包，并在校验通过后调用系统安装程序。进入「设置 → 关于」点击版本号可手动检查，也可指定更新源。自动检查成功后当天不再自动检查。开学日期可通过[学期配置](docs/updates.md)更新，只影响新建课表的预填值。
 
 ## 数据与隐私
 
-在「设置 → 关于」可阅读[隐私政策](app/src/main/res/raw/privacy.txt)并更改自动检查偏好。课表、考试和显示偏好保存在设备本地。检查更新时应用会请求 GitHub 的公开版本及学期配置，不上传个人课表。教务登录在学校网页中完成，应用从当前页面读取排课或考试信息。进入「设置 → 数据管理 → 清空缓存」可退出应用内教务登录，清除网页数据和分享临时文件，保留课表、考试和个人设置。
+在「设置 → 关于」可阅读[隐私政策](app/src/main/res/raw/privacy.txt)并更改自动检查偏好。课表、考试和显示偏好保存在设备本地。自动模式优先从 GitHub 获取公开版本、学期配置及安装包，失败时尝试 Gitee，不上传个人课表。教务登录在学校网页中完成，应用从当前页面读取排课或考试信息。进入「设置 → 数据管理 → 清空缓存」可退出应用内教务登录，清除网页数据和分享临时文件，保留课表、考试和个人设置。
 
 ## 从源码构建
 

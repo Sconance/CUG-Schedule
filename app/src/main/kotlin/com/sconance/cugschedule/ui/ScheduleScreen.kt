@@ -6,6 +6,8 @@ import androidx.compose.foundation.*
 import androidx.core.content.edit
 import android.os.PowerManager
 import com.sconance.cugschedule.data.forPage
+import com.sconance.cugschedule.importer.timed
+import com.sconance.cugschedule.data.actualLessons
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -176,11 +178,33 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
         previousNames = names
     }
     val styled = remember(options, snapshot?.courses) { options.resolved(snapshot?.courses.orEmpty()) }
+    fun jumpTo(date: LocalDate) {
+        val term = state.term ?: return
+        if (term.displayWeek(date) !in term.browsingWeeks) return
+        stack.indices.forEach { editorStates.removeState(it + 1) }
+        stack = emptyList()
+        onAction(ScheduleAction.JumpDate(date))
+    }
+    var deleting by remember(state.activeTableId, state.term) { mutableStateOf<CourseEdit.Restore?>(null) }
+    var undo by remember(state.activeTableId, state.term) { mutableStateOf<CourseEdit.Restore?>(null) }
+    LaunchedEffect(undo) { if (undo != null) { delay(7000); undo = null } }
+    @Composable fun UndoBar() {
+        undo?.let { restore ->
+            Snackbar(action = { TextButton({
+                undo = null
+                onAction(ScheduleAction.EditCourse(restore))
+            }) { Text("撤销", color = MaterialTheme.colorScheme.inversePrimary) } }) {
+                Text("已删除「${restore.course.details.name}」", maxLines = 2)
+            }
+        }
+    }
     fun today() = onAction(ScheduleAction.GoToToday)
     LaunchedEffect(state.courseResult) {
         val saved = state.courseResult as? CourseResult.Saved
         if (saved != null) {
             val current = editor
+            if (current is Editor.Confirm && current.edit is CourseEdit.Delete) undo = deleting
+            deleting = null
             if (current is Editor.Confirm && current.edit is CourseEdit.Delete && stack.getOrNull(stack.lastIndex - 1) is Editor.Detail) {
                 editorStates.removeState(stack.size)
                 stack = stack.dropLast(1)
@@ -199,7 +223,14 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
                         if (color == null) remove(key) else putInt(key, color)
                     }
                 }
-            }, ::open) { onAction(ScheduleAction.EditCourse(it)) }
+            }, ::open, ::jumpTo, allExams, { stack = emptyList(); inspectExam(it) }, { UndoBar() }) { edit ->
+                undo = null
+                if (edit is CourseEdit.Delete) {
+                    val i = ready.courses.indexOfFirst { it.id == edit.id }
+                    if (i >= 0) deleting = CourseEdit.Restore(ready.courses[i], i, ready.term, ready.campus)
+                }
+                onAction(ScheduleAction.EditCourse(edit))
+            }
         }
     }
     val count = state.term?.weekCount ?: 0
@@ -223,8 +254,28 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
         confirmButton = { TextButton({ weekPicker = false; editSemester?.invoke() }, enabled = editSemester != null) { Text("修改学期起始周") } },
         dismissButton = { TextButton({ weekPicker = false }) { Text("关闭") } },
         text = {
+            val courseDates by produceState(emptySet<LocalDate>(), snapshot?.term, snapshot?.courses) {
+                val current = snapshot ?: return@produceState
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    buildSet {
+                        current.courses.forEach { course ->
+                            course.actualLessons(current.term).forEach { add(it.date) }
+                        }
+                    }
+                }
+            }
+            val examDates = remember(allExams, options.showExams) {
+                if (options.showExams) allExams.mapNotNull { it.timed()?.date }.toSet() else emptySet()
+            }
             val columns = if (LocalDensity.current.fontScale > 1.15f) 1 else 2
             val startRow = ((state.week.coerceIn(1, count) - 1) / columns - 2).coerceAtLeast(0)
+            Column {
+            val anchor = snapshot?.monday ?: state.today
+            DateField((state.pickedDate ?: state.today).takeIf { it in anchor..anchor.plusDays(6) } ?: anchor,
+                "按日期跳转", lessons = courseDates, tests = examDates) {
+                weekPicker = false
+                jumpTo(it)
+            }
             LazyColumn(Modifier.fillMaxWidth(), state = rememberLazyListState(startRow),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items((count - 1) / columns + 1) { index ->
@@ -250,6 +301,7 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
                         repeat(columns - row.count()) { Spacer(Modifier.weight(1f)) }
                     }
                 }
+            }
             }
         })
     val backdrop = if (glass && tint == null && options.photo == null) Modifier else Modifier.background(Brush.verticalGradient(
@@ -351,7 +403,7 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
                     val dispatch by rememberUpdatedState(onAction)
                     val selectDate = remember { { date: LocalDate -> dispatch(ScheduleAction.PickDate(date)) } }
                     val adjacent=remember(snapshot.term,snapshot.campus,snapshot.courses) {
-                        android.util.LruCache<Int,WeekSchedule>(5)
+                        android.util.LruCache<Int,WeekSchedule>(3)
                     }
                     LaunchedEffect(adjacent,state.week) {
                         delay(100)
@@ -365,17 +417,14 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
                         Modifier.fillMaxSize()) { page ->
                         val week = remember(snapshot.term, snapshot.campus, snapshot.courses, page) {
                             val number=page+range.first
-                            adjacent.get(number) ?: snapshot.forPage(number).also { adjacent.put(number,it) }
+                            adjacent.get(number) ?: (if (snapshot.week == number) snapshot else snapshot.forPage(number)).also { adjacent.put(number,it) }
                         }
                         val pageExams = remember(week, exams, options.showExams) {
                             if (options.showExams) exams(week) else emptyList()
                         }
                         WeekGrid(week, state.today, state.pickedDate ?: state.today,
                             selectDate, state.revealWeekend, styled, pageExams, manageExams, inspectExam, allExams,
-                            { date ->
-                                onAction(ScheduleAction.SelectWeek(week.term.displayWeek(date)))
-                                onAction(ScheduleAction.PickDate(date))
-                            }, if (week.week == state.week) savedScroll else null) { editor ->
+                            { date -> dispatch(ScheduleAction.JumpDate(date)) }, if (week.week == state.week) savedScroll else null) { editor ->
                             // A neighbouring preview is not an edit target until the week is settled.
                             if (editWeek == week.week) showEditor(editor)
                         }
@@ -383,6 +432,7 @@ fun ScheduleScreen(state: ScheduleUiState, onAction: (ScheduleAction) -> Unit,
                 }
             }
         }
+        if (editor == null && undo != null) Box(Modifier.align(Alignment.BottomCenter).padding(12.dp)) { UndoBar() }
     }
     }
 }
@@ -450,18 +500,12 @@ private fun EmptySchedule(importAction: (() -> Unit)?, tables: (() -> Unit)?) {
 
 @Composable
 private fun WeekGrid(week: WeekSchedule, today: LocalDate, picked: LocalDate, pick: (LocalDate) -> Unit, revealWeekend: Boolean, options: DisplayOptions, exams: List<Exam>, manage: () -> Unit, inspectExam: (Exam) -> Unit, allExams:List<Exam>,jump:(LocalDate)->Unit,savedScroll: MutableIntState?, open: (Editor) -> Unit) {
-    val revealToday = revealWeekend && today in week.days && today.dayOfWeek.value > 5
+    val revealToday = revealWeekend && picked in week.days && picked.dayOfWeek.value > 5
     val dates = remember(week, options.weekends, revealToday) {
         if (revealToday) week.days.keys.toList() else options.dates(week)
     }
     val now = if (today in dates && (options.timeline || options.highlight || options.fade)) {
-        val clock by produceState(java.time.LocalTime.now(), today) {
-            while (true) {
-                value = java.time.LocalTime.now()
-                delay(60_000L - System.currentTimeMillis() % 60_000L)
-            }
-        }
-        clock
+        minuteClock().toLocalTime()
     } else null
     var selectedExams by remember { mutableStateOf<List<Exam>>(emptyList()) }
     val inactive = remember(week, options.inactive) { if (options.inactive) week.placeholders() else emptyList() }
@@ -471,6 +515,26 @@ private fun WeekGrid(week: WeekSchedule, today: LocalDate, picked: LocalDate, pi
     }
     val axis = picked.takeIf { it in dates } ?: today.takeIf { it in dates } ?: week.monday
     var selected by remember { mutableStateOf<List<Lesson>>(emptyList()) }
+    var agenda by remember(week.monday) { mutableStateOf<LocalDate?>(null) }
+    agenda?.let { date -> DayAgenda(date, week, exams, { agenda = null }, { selected = listOf(it) }, inspectExam) }
+    var quick by remember { mutableStateOf<Lesson?>(null) }
+    quick?.let { lesson ->
+        week.courses.find { it.id == lesson.courseId }?.let { course ->
+            fun action(page: Editor) { quick = null; open(page) }
+            FormPageDialog(onDismissRequest = { quick = null }, sheet = true,
+                title = { Text(lesson.name) }, confirmButton = { TextButton({ quick = null }) { Text("关闭") } },
+                text = {
+                    Column {
+                        if (lesson !in inactive) {
+                            TextButton({ action(Editor.Once(course, lesson.slot(), lesson.occurrenceId)) }) { Text("单次调课") }
+                            TextButton({ action(Editor.Confirm("停上 ${lesson.date} 的这一次课？", CourseEdit.Cancel(course.id, lesson.occurrenceId))) }) { Text("停课一次") }
+                        }
+                        TextButton({ action(Editor.Once(course, lesson.slot(), null)) }) { Text("新增补课") }
+                        TextButton({ action(Editor.Form(course)) }) { Text("编辑整门课") }
+                    }
+                })
+        }
+    }
     val glass = LocalGlass.current
     val side = (if (options.showAxisTime) 40.dp else 27.dp) * LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
     val scheme = MaterialTheme.colorScheme
@@ -482,7 +546,7 @@ private fun WeekGrid(week: WeekSchedule, today: LocalDate, picked: LocalDate, pi
                 val active = date == picked
                 Column(Modifier.weight(1f).background(
                     if (active) scheme.primary else scheme.surface.copy(alpha = .55f), RoundedCornerShape(10.dp))
-                    .clickable { pick(date) }.semantics { this.selected = active }.padding(vertical = 2.dp),
+                    .clickable { if (active) agenda = date else pick(date) }.semantics { this.selected = active }.padding(vertical = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     val ink = if (active) scheme.onPrimary else if (date == today) scheme.primary else scheme.onSurfaceVariant
                     Text(days[date.dayOfWeek.value - 1].toString(), color = ink, fontSize = 11.sp, lineHeight = 13.sp)
@@ -494,11 +558,11 @@ private fun WeekGrid(week: WeekSchedule, today: LocalDate, picked: LocalDate, pi
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
             val columnWidth = (maxWidth - side) / dates.size.toFloat()
-            val minSlot = 44.dp * fontScale
+            val minSlot = (if (options.fitScreen && options.compact) 38.dp else 44.dp) * fontScale
             val density = LocalDensity.current
             val available = constraints.maxHeight - with(density) { 1.dp.roundToPx() * 2 }
             val pixels = with(density) {
-                val target = options.height.dp.roundToPx()
+                val target = (if (options.fitScreen && options.compact) 52 else options.height).dp.roundToPx()
                 (if (options.fitScreen) minOf(target, available / grid.height) else target).coerceAtLeast(minSlot.roundToPx())
             }
             val slot = with(density) { pixels.toDp() }
@@ -534,10 +598,11 @@ private fun WeekGrid(week: WeekSchedule, today: LocalDate, picked: LocalDate, pi
                         }
                         Canvas(Modifier.matchParentSize().then(if (!allowed) Modifier else Modifier
                             .pointerInput(grid, date, pixels) {
-                                detectTapGestures { point ->
+                                fun addAt(point: Offset) {
                                     val row = (point.y / pixels).toInt()
                                     week.periods.indices.firstOrNull { grid.top(it).toInt() == row }?.let(::addPeriod)
                                 }
+                                detectTapGestures(onTap = ::addAt, onLongPress = ::addAt)
                             }.semantics {
                                 contentDescription = "周${days[date.dayOfWeek.value - 1]}空白课表"
                                 customActions = week.periods.indices.map { n ->
@@ -589,21 +654,21 @@ private fun WeekGrid(week: WeekSchedule, today: LocalDate, picked: LocalDate, pi
                             val shape = RoundedCornerShape(options.cardRadius.dp)
                             val inset = if (width < 44f * fontScale) 1.5f else 3f
                             val contentWidth = width - 3f - inset * 2
-                            val font = options.font.toFloat()
+                            val font = if (options.compact && options.fitScreen) options.font.coerceAtMost(12).toFloat() else options.font.toFloat()
                             Column(base.padding(1.5.dp).clip(shape)
                                 .background(fill)
                                 .border(if (live) 2.dp else 1.dp, if (live) scheme.primary else if (glass) Color.White.copy(alpha = .55f) else accent.copy(alpha = .6f), shape)
                                 .combinedClickable(
                                     onClick = { selectAll() },
-                                    onLongClickLabel = "编辑课程",
+                                    onLongClickLabel = "课程快捷操作",
                                     onLongClick = {
                                         val course = week.courses.find { it.id == first.courseId }
-                                        if (cluster.size == 1 && course != null) open(Editor.Form(course))
+                                        if (cluster.size == 1 && course != null) quick = first
                                         else selectAll()
                                     }
                                 ).padding(horizontal = inset.dp, vertical = if (bottom - top < .8f) 1.dp else 4.dp)) {
                                 val lines=((slot.value*(bottom-top)-11f)/((font+2.5f)*fontScale)).toInt().coerceAtLeast(1)
-                                val room=first.room?.takeIf { options.room && it.isNotBlank() && lines>=2 }
+                                val room=first.room?.roomLabel(options.shortRooms)?.takeIf { options.room && it.isNotBlank() && lines>=2 }
                                 val teacher=first.teacher?.takeIf { options.teacher && it.isNotBlank() && lines>=6 }
                                 val timeSize=denseTimeFont(contentWidth,fontScale,minOf(font,11f))
                                 val time=if(options.time && !ghost && timeSize!=null && lines>=4) week.timeOf(first)?.start else null
@@ -636,6 +701,7 @@ private fun WeekGrid(week: WeekSchedule, today: LocalDate, picked: LocalDate, pi
                                 val line = Modifier.offset(y = slot * y - 1.dp).height(2.dp)
                                     .background(scheme.error, RoundedCornerShape(2.dp))
                                 if (occupied) {
+                                    Box(Modifier.offset(y = slot * y - 1.dp).fillMaxWidth().height(1.dp).background(scheme.error.copy(alpha = .42f)))
                                     Box(line.width(4.dp))
                                     Box(line.width(4.dp).align(Alignment.TopEnd))
                                 } else Box(line.fillMaxWidth())

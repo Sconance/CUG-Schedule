@@ -28,7 +28,14 @@ private fun CourseDraft.normalized() = copy(
 )
 
 internal fun MutableList<Course>.edit(edit: CourseEdit, term: Term, campus: Campus, allowOverlap: Boolean = false): CourseResult {
+    if (edit is CourseEdit.Restore) {
+        if (term != edit.term || campus != edit.campus || any { it.id == edit.course.id })
+            return CourseResult.Failed(CourseIssue.NOT_FOUND)
+        add(edit.index.coerceIn(0, size), edit.course)
+        return CourseResult.Saved(edit.course.id)
+    }
     val id = when (edit) {
+        is CourseEdit.Restore -> error("Already restored")
         is CourseEdit.Confirmed -> return edit(edit.edit, term, campus, true)
         is CourseEdit.Add -> UUID.randomUUID().toString()
         is CourseEdit.Adjust -> edit.id
@@ -38,7 +45,7 @@ internal fun MutableList<Course>.edit(edit: CourseEdit, term: Term, campus: Camp
     val index = indexOfFirst { it.id == id }
     if (edit !is CourseEdit.Add && index < 0) return CourseResult.Failed(CourseIssue.NOT_FOUND)
     val draft = when (edit) {
-        is CourseEdit.Confirmed -> error("Already unwrapped")
+        is CourseEdit.Restore, is CourseEdit.Confirmed -> error("Already unwrapped")
         is CourseEdit.Adjust -> return adjust(index, edit, term, campus, allowOverlap)
         is CourseEdit.Add -> edit.draft
         is CourseEdit.Update -> edit.draft

@@ -81,7 +81,7 @@ internal fun ClockField(value: LocalTime, label: String, modifier: Modifier, sel
 }
 
 @Composable
-internal fun DateField(value: LocalDate, label: String, week: Boolean = false, select: (LocalDate) -> Unit) {
+internal fun DateField(value: LocalDate, label: String, week: Boolean = false, lessons: Set<LocalDate> = emptySet(), tests: Set<LocalDate> = emptySet(), select: (LocalDate) -> Unit) {
     var open by remember { mutableStateOf(false) }
     OutlinedButton({ open = true }, Modifier.fillMaxWidth()) { Text("$label   $value  ▾") }
     if (!open) return
@@ -147,7 +147,13 @@ internal fun DateField(value: LocalDate, label: String, week: Boolean = false, s
                                     Box(Modifier.size(38.dp).then(if (d == chosen) Modifier.background(scheme.primary, CircleShape)
                                         else if (d == today) Modifier.border(1.dp, scheme.primary, CircleShape) else Modifier),
                                         contentAlignment = Alignment.Center) {
-                                        Text(d.dayOfMonth.toString(), color = when {
+                                        if (d in lessons || d in tests) Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            if (d in lessons) Box(Modifier.size(4.dp).background(if (d == chosen) scheme.onPrimary else scheme.primary, CircleShape))
+                                            if (d in tests) Box(Modifier.size(4.dp).background(scheme.error, CircleShape))
+                                        }
+                                        Text(d.dayOfMonth.toString(), modifier = Modifier.offset(y = if (d in lessons || d in tests) (-2).dp else 0.dp),
+                                            maxLines = 1, color = when {
                                             d == chosen -> scheme.onPrimary
                                             d.month != first.month -> scheme.onSurface.copy(alpha = .45f)
                                             mark -> scheme.onSecondaryContainer

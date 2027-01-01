@@ -4,6 +4,7 @@ import com.sconance.cugschedule.contract.*
 import java.util.UUID
 
 internal fun Course.lessons(term: Term, week: Int): List<Lesson> {
+    if (changes.isEmpty()) return regularLessons(term, week)
     val replaced = changes.mapTo(hashSetOf()) { it.occurrenceId }
     val regular = regularLessons(term, week).filterNot { it.occurrenceId in replaced }
     val incoming = changes.mapNotNull { change ->
@@ -13,6 +14,12 @@ internal fun Course.lessons(term: Term, week: Int): List<Lesson> {
             slot.lastPeriod, slot.room, details.teacher, slot.campus, slot.fixed)
     }
     return regular + incoming
+}
+
+internal fun Course.actualLessons(term: Term): List<Lesson> {
+    val weeks = details.meetings.flatMapTo(sortedSetOf()) { it.weeks }
+    changes.mapNotNullTo(weeks) { it.target?.date?.let(term::weekOn) }
+    return weeks.filter { it in 1..term.weekCount }.flatMap { lessons(term, it) }
 }
 
 internal fun Course.hasConflict(term: Term, campus: Campus): Boolean {

@@ -14,7 +14,7 @@ import java.security.MessageDigest
 import kotlinx.coroutines.*
 
 internal fun trustedDownload(url: URL): Boolean = url.protocol == "https" && url.userInfo == null &&
-    url.port in listOf(-1, 443) && url.host.lowercase() in setOf("github.com",
+    url.port in listOf(-1, 443) && url.host.lowercase() in setOf("github.com", "gitee.com", "foruda.gitee.com",
         "release-assets.githubusercontent.com", "objects.githubusercontent.com", "github-releases.githubusercontent.com")
 
 internal suspend fun copyApk(input: InputStream, output: OutputStream, asset: ApkAsset, progress: (Int) -> Unit) {
@@ -45,8 +45,8 @@ private suspend fun transfer(asset: ApkAsset, target: File, progress: (Int) -> U
         try {
             conn.instanceFollowRedirects = false
             conn.useCaches = false
-            conn.connectTimeout = 10000
-            conn.readTimeout = 15000
+            conn.connectTimeout = 3000
+            conn.readTimeout = 5000
             conn.setRequestProperty("Accept-Encoding", "identity")
             conn.setRequestProperty("User-Agent", "CUG-Schedule")
             when (conn.responseCode) {
@@ -57,7 +57,7 @@ private suspend fun transfer(asset: ApkAsset, target: File, progress: (Int) -> U
                     }
                     return
                 }
-                else -> throw java.io.IOException("GitHub download failed")
+                else -> throw java.io.IOException("Download failed")
             }
         } finally { conn.disconnect() }
     }
@@ -81,7 +81,8 @@ internal fun verifyPackage(context: Context, file: File, tag: String) {
 
 internal fun updateFolder(context: Context) = File(context.cacheDir, "updates")
 
-internal suspend fun downloadUpdate(context: Context, release: Release, report: (Int) -> Unit): File {
+internal suspend fun downloadUpdate(context: Context, release: Release, source: UpdateSource = UpdateSource.AUTO,
+                                    onSite: (UpdateSource) -> Unit = {}, report: (Int) -> Unit): File {
     val asset = requireNotNull(release.apk)
     val dir = updateFolder(context)
     var pending: File? = null
@@ -90,7 +91,20 @@ internal suspend fun downloadUpdate(context: Context, release: Release, report: 
             dir.mkdirs()
             val file = File.createTempFile("update-", ".apk", dir)
             pending = file
-            transfer(asset, file, report)
+            for (site in source.sites()) {
+                ensureActive()
+                val url = if (site == UpdateSource.GITEE) "$MIRROR/releases/download/${release.tag}/CUG-Schedule-${release.tag}.apk" else asset.url
+                onSite(site)
+                report(0)
+                try {
+                    transfer(asset.copy(url = url), file, report)
+                    break
+                } catch (e: Exception) {
+                    ensureActive()
+                    if (e is CancellationException || site != UpdateSource.GITHUB || source != UpdateSource.AUTO) throw e
+                    if (file.exists() && !file.delete()) throw e
+                }
+            }
             ensureActive()
             verifyPackage(context, file, release.tag)
             file

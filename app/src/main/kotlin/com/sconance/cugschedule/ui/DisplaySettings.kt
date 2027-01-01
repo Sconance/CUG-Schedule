@@ -112,13 +112,24 @@ internal fun DisplaySettings(initial: DisplayOptions, week: WeekSchedule?,
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(Triple("紧凑", 11, 60), Triple("标准", 12, 76), Triple("舒展", 14, 100)).forEach { (label, font, height) ->
                         FilterChip(draft.font == font && draft.height == height,
-                            { draft = draft.copy(font = font, height = height) }, { Text(label) })
+                            { draft = draft.copy(font = font, height = height, compact = false) }, { Text(label) })
                     }
                 }
                 MiniWeek(draft, week)
                 HorizontalDivider()
                 FormSection("显示内容")
-                Toggle("尽量一屏显示全天", draft.fitScreen) { draft = draft.copy(fitScreen = it) }
+                Text("节次高度")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("自适应", "紧凑一屏", "自定义").forEachIndexed { i, label ->
+                        FilterChip(if (i == 2) !draft.fitScreen else draft.fitScreen && draft.compact == (i == 1),
+                            { draft = draft.copy(fitScreen = i != 2, compact = i == 1) }, { Text(label) })
+                    }
+                }
+                if (!draft.fitScreen) {
+                    Text("每节高度  ${draft.height} dp")
+                    SettingSlider(draft.height, 48f..140f, 22) { draft = draft.copy(height = it) }
+                }
+                if (draft.room) Toggle("精简教室名称", draft.shortRooms) { draft = draft.copy(shortRooms = it) }
                 Toggle("显示关联考试", draft.showExams) { draft = draft.copy(showExams = it) }
                 Toggle("显示课表网格线", draft.gridLines) { draft = draft.copy(gridLines = it) }
                 Toggle("并排显示重叠课程与考试",draft.splitOverlap) { draft=draft.copy(splitOverlap=it) }
@@ -164,8 +175,6 @@ internal fun DisplaySettings(initial: DisplayOptions, week: WeekSchedule?,
                 if (advanced) {
                     Text("课程字号  ${draft.font} sp", fontSize = draft.font.sp)
                     SettingSlider(draft.font, 9f..20f, 10) { draft = draft.copy(font = it) }
-                    Text("每节高度  ${draft.height} dp")
-                    SettingSlider(draft.height, 48f..140f, 22) { draft = draft.copy(height = it) }
                     Text("课程圆角 ${draft.cardRadius} dp")
                     SettingSlider(draft.cardRadius, 2f..18f, 7) { draft = draft.copy(cardRadius = it) }
                     Toggle("柔和课程色", draft.softCards) { draft = draft.copy(softCards = it) }
@@ -230,8 +239,8 @@ private fun MiniWeek(options: DisplayOptions, week: WeekSchedule?) {
         options.resolved(week?.courses.orEmpty() + entries.filter { it.courseId.startsWith("sample") }
             .map { Course(it.courseId, CourseDraft(it.name, emptyList())) })
     }
-    val height = (if (options.fitScreen) minOf(options.height * .28f, 245f / grid.height) else options.height * .28f).dp
-    val font = (options.font * .66f).sp
+    val height = (if (options.fitScreen) minOf((if (options.compact) 52 else options.height) * .28f, 245f / grid.height) else options.height * .28f).dp
+    val font = ((if (options.compact && options.fitScreen) minOf(options.font, 12) else options.font) * .66f).sp
     val glass = LocalGlass.current
     Box(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
         .background(options.background?.let { lerp(Color(it), scheme.background, .5f) } ?: scheme.surfaceVariant)) {

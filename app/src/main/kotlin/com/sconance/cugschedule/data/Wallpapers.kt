@@ -22,9 +22,9 @@ internal class Wallpapers(private val context: Context) {
         return key
     }
 
-    fun read(key: String): Bitmap {
+    fun read(key: String, sample: Int = 1): Bitmap {
         val target = file(key)
-        if (target.isFile) BitmapFactory.decodeFile(target.path)?.let { return it }
+        if (target.isFile) BitmapFactory.decodeFile(target.path, BitmapFactory.Options().apply { inSampleSize = sample })?.let { return it }
         // Beta 2 stored a document URI. Migrate lazily without changing existing table IDs.
         val uri = key.toUri()
         require(uri.scheme == "content")

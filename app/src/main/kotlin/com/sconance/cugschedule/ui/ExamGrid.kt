@@ -1,5 +1,6 @@
 package com.sconance.cugschedule.ui
 
+import com.sconance.cugschedule.contract.scheduleOn
 import com.sconance.cugschedule.contract.Lesson
 import com.sconance.cugschedule.contract.Period
 import com.sconance.cugschedule.contract.WeekSchedule
@@ -73,6 +74,15 @@ internal class ExamGrid(private val week: WeekSchedule, rows: List<Exam>, dates:
     fun finish(lesson: Lesson) = (spans[lesson] ?: span(lesson)).second
 
     fun clockPosition(date: LocalDate, time: LocalTime): Float? {
+        // A live lesson follows its own bell times even if the left axis uses another campus.
+        week.lessons.singleOrNull { l ->
+            l.date == date &&
+                week.timeOf(l)?.let { time >= it.start && time < it.end } == true
+        }?.takeIf { it.fixed == null && it.campus != null && it.campus != week.campus }?.let { lesson ->
+            val own = requireNotNull(lesson.campus).scheduleOn(date).periods
+            val row = own.indexOfFirst { time in it.start..it.end }
+            return if (row >= 0) position(own, time) else top(own.count { it.end < time })
+        }
         val rows = week.gridPeriods(date)
         val i = rows.count { it.end < time }
         if (rows.none { time in it.start..it.end } && !gap(i)) {

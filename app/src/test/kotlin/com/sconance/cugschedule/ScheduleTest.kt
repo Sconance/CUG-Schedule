@@ -61,6 +61,19 @@ class ScheduleTest {
         assertNull(term.weekOn(today))
     }
 
+    @Test fun jumpToWeekendAcrossWeeks() = runTest {
+        val model = ScheduleViewModel(demo) { demo.term.firstMonday }
+        advanceUntilIdle()
+        val sunday = demo.term.firstMonday.plusDays(13)
+        model.dispatch(ScheduleAction.JumpDate(sunday))
+        advanceUntilIdle()
+        assertEquals(sunday, model.state.value.pickedDate)
+        assertEquals(true, model.state.value.revealWeekend)
+        assertEquals(2, model.state.value.week)
+        model.dispatch(ScheduleAction.GoToToday)
+        assertNull(model.state.value.pickedDate)
+    }
+
     @Test fun pickedDateSurvivesPageChangesUntilTodayOrSwitchingTables() = runTest {
         val model = ScheduleViewModel(demo) { demo.term.firstMonday }
         advanceUntilIdle()

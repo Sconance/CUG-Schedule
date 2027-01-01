@@ -31,7 +31,9 @@ internal data class DisplayOptions(
     val opacity: Int = 100,
     val scheme: Int = 0,
     val gridLines: Boolean = false,
-    val splitOverlap:Boolean=false
+    val splitOverlap:Boolean=false,
+    val compact: Boolean = false,
+    val shortRooms: Boolean = true
 ) : java.io.Serializable {
     fun save(prefs: SharedPreferences) {
         com.sconance.cugschedule.WidgetChanges.dirty.set(true)
@@ -42,7 +44,7 @@ internal data class DisplayOptions(
                 .putString("photo", photo).putBoolean("showExams", showExams)
                 .putInt("photoOpacity", photoOpacity).putInt("cardRadius", cardRadius)
                 .putBoolean("softCards", softCards).putBoolean("showAxisTime", showAxisTime)
-                .putBoolean("fitScreen", fitScreen)
+                .putBoolean("fitScreen", fitScreen).putBoolean("compact", compact).putBoolean("shortRooms", shortRooms)
                 .putBoolean("timeline", timeline)
                 .putBoolean("highlight", highlight)
                 .putBoolean("fade", fade)
@@ -75,11 +77,12 @@ internal fun SharedPreferences.options() = DisplayOptions(
     getInt("brightness", 100).coerceIn(40, 150),
     getInt("mask", 0).coerceIn(0, 80),
     getInt("opacity", 100).coerceIn(40, 100),
-    getInt("scheme", 0).coerceIn(0, 3), getBoolean("gridLines", false),getBoolean("splitOverlap",false)
+    getInt("scheme", 0).coerceIn(0, 3), getBoolean("gridLines", false),getBoolean("splitOverlap",false),
+    getBoolean("compact", false), getBoolean("shortRooms", true)
 )
 
 internal fun DisplayOptions.label(lesson: Lesson, name: String = lesson.name) = listOfNotNull(
-    name, lesson.room?.takeIf { room }?.let { "@$it" }, lesson.teacher?.takeIf { teacher }
+    name, lesson.room?.takeIf { room }?.let { "@${it.roomLabel(shortRooms)}" }, lesson.teacher?.takeIf { teacher }
 ).joinToString("\n")
 
 // These placeholders are for rendering only. They never enter the schedule or conflict checks.

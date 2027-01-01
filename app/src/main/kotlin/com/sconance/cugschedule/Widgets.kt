@@ -156,6 +156,7 @@ private suspend fun updateWidgets(context: Context, only: Int?) {
     var next = day.plusDays(1).atStartOfDay()
     val weeks = mutableMapOf<String, com.sconance.cugschedule.contract.WeekSchedule>()
     val books by lazy { ExamBook(context).read(catalog.tables) }
+    val linkedEvents = mutableMapOf<String, List<Entry>>()
     val displays=mutableMapOf<String,DisplayOptions>()
     val future=mutableMapOf<String,WeekSchedule?>()
     for ((id, kind) in installed) runCatching {
@@ -187,8 +188,10 @@ private suspend fun updateWidgets(context: Context, only: Int?) {
         val upcoming=future[futureKey]
         var pages = 1
         val hits = mutableListOf<WidgetHit>()
-        val mixed=if(style.mixed && table!=null) books.filter { !it.archived && table.id in it.targets }
-            .flatMap { it.events() }.distinctBy { it.id } else emptyList()
+        val mixed = if (style.mixed && table != null && kind != WidgetKind.EXAMS) linkedEvents.getOrPut(table.id) {
+            books.asSequence().filter { !it.archived && table.id in it.targets }
+                .flatMap { it.events() }.distinctBy { it.id }.toList()
+        } else emptyList()
         if(dynamic) mixed.filter { it.start.toLocalDate()==day }.forEach { e ->
             if(e.start>now) next=minOf(next,e.start)
             if(e.end>now) next=minOf(next,e.end)

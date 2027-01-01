@@ -34,7 +34,8 @@ internal object WallpaperCache {
             val prefs = context.getSharedPreferences("wall-hues", 0)
             val cached = if (blur > 0 && file.isFile && prefs.contains(uri)) BitmapFactory.decodeFile(file.path) else null
             val frame = if (cached != null) WallFrame(cached, prefs.getFloat(uri, 0f)) else {
-                val source = Wallpapers(context).read(uri)
+                val sample = Integer.highestOneBit(1 + blur)
+                val source = Wallpapers(context).read(uri, sample)
                 val hue = if (prefs.contains(uri)) prefs.getFloat(uri, 0f) else {
                     val thumb = source.scale(32, 32)
                     val weights = FloatArray(36)
@@ -47,8 +48,8 @@ internal object WallpaperCache {
                         prefs.edit { putFloat(uri, it) }
                     }
                 }
-                val width = (source.width / (1 + blur)).coerceAtLeast(1)
-                val height = (source.height / (1 + blur)).coerceAtLeast(1)
+                val width = (source.width * sample / (1 + blur)).coerceAtLeast(1)
+                val height = (source.height * sample / (1 + blur)).coerceAtLeast(1)
                 var result = source
                 while (result.width > width || result.height > height) {
                     result = result.scale(maxOf(width, result.width / 2), maxOf(height, result.height / 2))

@@ -37,7 +37,8 @@ private fun LessonSlot.description() = "$date ${fixed.label(firstPeriod, lastPer
 @Composable
 internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult?,
                          preferredDate: LocalDate, display: DisplayOptions, setColor: (Course, Int?) -> Unit,
-                         open: (Editor?) -> Unit, submit: (CourseEdit) -> Unit) {
+                         open: (Editor?) -> Unit, jump: (LocalDate) -> Unit, exams: List<com.sconance.cugschedule.importer.Exam>,
+                         inspect: (com.sconance.cugschedule.importer.Exam) -> Unit, undo: @Composable () -> Unit, submit: (CourseEdit) -> Unit) {
     val saving = result == CourseResult.Saving
     val close = { if (!saving) open(null) }
     val failed = result as? CourseResult.Failed
@@ -109,12 +110,13 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                 }
             }
             val courses = remember(index, query) {
-                index.filterValues { it.contains(query.trim(), ignoreCase = true) }.keys.toList()
+                index.filterValues { it.courseMatch(query) }.keys.toList()
             }
             FormPageDialog(onDismissRequest = close, title = { Text("课程管理 · ${week.courses.size} 门") },
                 confirmButton = { Button({ open(Editor.Form(null, seed)) }) { Text("＋ 添加课程") } },
                 dismissButton = { TextButton(close) { Text("关闭") } }, text = {
                     Column(Modifier.fillMaxSize()) {
+                        undo()
                         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
                             label = { Text("搜索课程、教师、教室或代码") }, singleLine = true)
 
@@ -130,12 +132,6 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                                             Text(listOfNotNull(draft.teacher, "${draft.meetings.size} 个时段",
                                                 if (course.changes.isNotEmpty()) "${course.changes.size} 条变动" else null).joinToString(" · "),
                                                 style = MaterialTheme.typography.bodySmall)
-                                            if (query.isNotBlank()) {
-                                                  val rooms = (draft.meetings.mapNotNull { it.room } +
-                                                      course.changes.mapNotNull { it.target?.room }).distinct()
-                                                  if (rooms.isNotEmpty()) Text(rooms.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
-                                              }
-                                              Text("›", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
                                         }
                                         TextButton({ picking = course }, contentPadding = PaddingValues(horizontal = 8.dp)) {
                                             Box(Modifier.size(22.dp).background(display.color(course.id, draft.name), CircleShape)
@@ -143,6 +139,12 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                                             Spacer(Modifier.width(6.dp))
                                             Text("配色")
                                         }
+                                    }
+                                    if (query.isNotBlank()) Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                                        val rooms = (draft.meetings.mapNotNull { it.room } +
+                                            course.changes.mapNotNull { it.target?.room }).distinct()
+                                        if (rooms.isNotEmpty()) Text(rooms.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                                        CourseProgress(course, week, exams, jump, inspect)
                                     }
                                 }
                             }
@@ -175,6 +177,7 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             draft.teacher?.let { Text("教师 · $it") }
                             CourseInfoText(draft.info)
+                            CourseProgress(course, week, exams, jump, inspect)
                             CourseReminder(week.term.timetableId,course.id)
                             FormSection("常规上课安排")
                             draft.meetings.forEach { m ->

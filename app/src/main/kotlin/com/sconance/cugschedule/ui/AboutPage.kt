@@ -20,6 +20,7 @@ import com.sconance.cugschedule.data.*
 import kotlinx.coroutines.*
 
 internal class UpdateSession(initial: SemesterDefault) {
+    var source by mutableStateOf(UpdateSource.AUTO)
     var automatic by mutableStateOf<Boolean?>(null)
     var semester by mutableStateOf(initial)
     var manual by mutableStateOf(false)
@@ -39,8 +40,8 @@ internal val LocalUpdates = staticCompositionLocalOf { UpdateSession(bundledSeme
 
 @Composable
 internal fun UpdateHost(
-    checkRelease: () -> Release? = ::latestRelease,
-    checkSemester: (android.content.SharedPreferences) -> SemesterDefault = ::refreshSemester,
+    checkRelease: (() -> Release?)? = null,
+    checkSemester: ((android.content.SharedPreferences) -> SemesterDefault)? = null,
     askBeforeNetwork: Boolean = true,
     content: @Composable () -> Unit
 ) {
@@ -48,7 +49,10 @@ internal fun UpdateHost(
     val prefs = remember { context.applicationContext.getSharedPreferences("updates", 0) }
     val state = remember {
         UpdateSession(prefs.semesterDefault()).apply {
-            automatic = if (askBeforeNetwork) prefs.all["automatic"] as? Boolean else true
+            source = UpdateSource.entries.find { it.name == prefs.getString("source", null) } ?: UpdateSource.AUTO
+            automatic = if (askBeforeNetwork) (prefs.all["automatic"] as? Boolean)?.takeIf {
+                !it || prefs.getBoolean("dualSourceNotice", false)
+            } else true
         }
     }
     LaunchedEffect(Unit) {
@@ -58,20 +62,24 @@ internal fun UpdateHost(
         }
     }
     LaunchedEffect(state.automatic) {
-        if (askBeforeNetwork) state.automatic?.let { prefs.edit { putBoolean("automatic", it) } }
+        if (askBeforeNetwork) state.automatic?.let { prefs.edit { putBoolean("automatic", it); putBoolean("dualSourceNotice", true) } }
     }
     LaunchedEffect(state.request, state.automatic) {
         if (!state.manual && state.automatic != true) {
             state.checking = false
             return@LaunchedEffect
         }
+        val day = java.time.LocalDate.now().toEpochDay()
+        if (!state.manual && checkRelease == null && prefs.getLong("lastDay", -1) == day) return@LaunchedEffect
+        val source = state.source
         state.checking = true
-        val config = async(Dispatchers.IO) { runCatching { checkSemester(prefs) } }
-        val release = async(Dispatchers.IO) { runCatching { checkRelease() } }
+        val config = async(Dispatchers.IO) { runCatching { checkSemester?.invoke(prefs) ?: refreshSemester(prefs, source) } }
+        val release = async(Dispatchers.IO) { runCatching { if (checkRelease != null) checkRelease() else latestRelease(source) } }
         val previous = state.semester
         val configResult = config.await()
         state.semester = configResult.getOrDefault(previous)
         val result = release.await()
+        if (checkRelease == null && result.isSuccess && configResult.isSuccess) prefs.edit { putLong("lastDay", day) }
         val next = result.getOrNull()
         if (next != null && isNewerVersion(next.tag, BuildConfig.VERSION_NAME) == true) {
             state.upgrade = next
@@ -108,7 +116,7 @@ internal fun UpdateHost(
                 title = { Text("启动时检查更新？") },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
-                        Text("课表和考试保存在本机。自动检查会连接 GitHub 获取版本和学期配置，GitHub 可接收 IP 地址等网络信息。不会发送你的课表或教务账号。")
+                        Text("课表和考试保存在本机。自动检查每天优先连接 GitHub，失败时切换至 Gitee 获取版本和学期配置。所选平台 可接收 IP 地址等网络信息。不会发送你的课表或教务账号。")
                         TextButton({ reading = true }) { Text("阅读隐私政策") }
                         Text("选择仅手动检查也能正常使用课表，随时可在「关于」中更改。")
                     }
@@ -162,14 +170,26 @@ internal fun AboutPage(close: () -> Unit) {
         HubRow("版本 " + BuildConfig.VERSION_NAME, "点击检查更新",
             state::checkNow, !state.manual, Mark.Update)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("启动时检查版本和学期配置", Modifier.weight(1f))
+            Text("每日启动时检查更新和学期配置", Modifier.weight(1f))
             Switch(state.automatic == true, { state.automatic = it })
+        }
+        Text(if (state.source == UpdateSource.AUTO) "更新源 · GitHub 优先，失败时切换 Gitee" else "更新源")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            UpdateSource.entries.forEach { site ->
+                FilterChip(state.source == site, {
+                    state.source = site
+                    context.getSharedPreferences("updates", 0).edit { putString("source", site.name) }
+                }, { Text(site.label) }, enabled = !state.checking)
+            }
         }
         var log by remember { mutableStateOf(false) }
         HubRow("更新日志", "", { log = true })
         if (log) AlertDialog(onDismissRequest = { log = false }, title = { Text("更新日志") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FormSection("Beta 7")
+                    Text("点选中的日期查看当天安排，点周次按日历跳转。课程搜索支持简称和全部课次，长按课程可快速调课、停课或编辑。")
+                    Text("新增紧凑一屏、教室精简和删除撤销。自动检查每天一次，支持 GitHub 和 Gitee。")
                     FormSection("Beta 6")
                     Text("课表支持并排或折叠重叠安排，课程详情可查看进度、关联考试并跳到下次课。新增课表归档和排序。")
                     Text("考试支持搜索、状态筛选、归档和单独导出。同步预览展示字段差异，提醒可按日期暂停。")

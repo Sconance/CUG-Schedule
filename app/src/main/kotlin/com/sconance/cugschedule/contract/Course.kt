@@ -68,6 +68,8 @@ sealed interface CourseEdit : java.io.Serializable {
 
     data class Add(val draft: CourseDraft) : CourseEdit
     data class Update(val id: String, val draft: CourseDraft) : CourseEdit
+    @ConsistentCopyVisibility
+    data class Restore internal constructor(val course: Course, val index: Int, val term: Term, val campus: Campus) : CourseEdit
     data class Delete(val id: String) : CourseEdit
 }
 

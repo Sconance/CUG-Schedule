@@ -59,6 +59,7 @@ sealed interface ScheduleAction {
     data class EditTable(val edit: TableEdit) : ScheduleAction
     data object ClearTableResult : ScheduleAction
     data class SelectTerm(val id: String) : ScheduleAction
+    data class JumpDate(val date: LocalDate) : ScheduleAction
     data class PickDate(val date: LocalDate) : ScheduleAction
     data class SelectWeek(val week: Int) : ScheduleAction
     data class SelectCampus(val campus: Campus) : ScheduleAction
@@ -165,9 +166,15 @@ class ScheduleViewModel(
                 val term = old.terms.find { it.id == action.id } ?: return
                 load(old.copy(term = term, followingToday = true, courseResult = null))
             }
+            is ScheduleAction.JumpDate -> {
+                val term = old.term ?: return
+                val number = term.displayWeek(action.date)
+                if (number in term.browsingWeeks) showWeek(old.copy(week = number, followingToday = false,
+                    pickedDate = action.date, revealWeekend = action.date.dayOfWeek.value > 5))
+            }
             is ScheduleAction.PickDate -> {
                 val week = (old.content as? WeekContent.Ready)?.schedule ?: return
-                if (action.date in week.days) current.value = old.copy(pickedDate = action.date)
+                if (action.date in week.days) current.value = old.copy(pickedDate = action.date, revealWeekend = action.date.dayOfWeek.value > 5)
             }
             is ScheduleAction.SelectWeek -> {
                 val term = old.term ?: return
