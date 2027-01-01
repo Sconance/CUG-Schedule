@@ -1,14 +1,14 @@
 {
-  "versionName": "0.4.0-beta.6",
-  "versionCode": 18,
+  "versionName": "0.4.0-beta.7",
+  "versionCode": 19,
   "channel": "beta",
-  "title": "CUG 课程表 v0.4.0 Beta 6",
-  "changelog": "### 课表与考试\n- 课程卡片优先显示课程名和地点，重叠安排可折叠或并排显示。优化左右切周时的加载和动画。\n- 打开课程详情即可查看进度、关联考试，或跳到下次上课。\n- 考试支持搜索、排序、状态筛选，可单独导出图片和 ICS 文件。\n- 支持课表排序、课表与考试表归档和恢复。编辑后退出时提示保存未完成的修改。\n- 教务导入增加学期核对和字段差异预览，保留手动修改。\n\n### 桌面小部件与提醒\n- 优化六种小部件布局，支持调整字重、跟随系统深浅色、显示关联考试和切换周次。\n- 可暂停今天、明天或指定日期的提醒，优化重复提醒判断和考试倒计时。\n\n可直接覆盖安装 Beta 5，保留本机数据。",
+  "title": "CUG 课程表 v0.4.0 Beta 7",
+  "changelog": "### 查课更快捷\n- 再点一次选中的日期，按时间查看当天课程、考试和调停课安排。点左上角周次，可从带有课程和考试标记的日历跳到指定日期。\n- 搜索支持课程简称和组合关键词。展开全部课次，点击某次安排即可跳到当天。\n- 长按课程可调课、停课、补课或编辑。删除课程后 7 秒内可撤销，连同原有调课记录一起恢复。\n\n### 课表显示\n- 新增紧凑一屏模式，保留自适应和自定义高度。可精简教室名称，详情仍显示完整地点。\n- 优化当前时间线、正在上课高亮和已结束课程淡化，减少切周、壁纸加载和小部件刷新时的重复计算。\n\n### 离线与更新\n- 课表和考试仍可离线查看。自动检查成功后，当天不再自动检查。\n- 默认优先使用 GitHub，失败时尝试 Gitee。可在「设置 → 关于」指定更新源或仅手动检查。\n- 更新隐私说明。此前开启自动检查的用户，首次打开新版时可重新选择。\n\n可直接覆盖安装 Beta 6，保留本机课表和设置。",
   "apk": {
-    "name": "CUG-Schedule-v0.4.0-beta.6.apk",
-    "size": 1935527,
-    "sha256": "cec6ca3cf230ee34c8e26d875d958eddcc0795ac9b841ce1ae57428be2c0abf9",
-    "github": "https://github.com/Sconance/CUG-Schedule/releases/download/v0.4.0-beta.6/CUG-Schedule-v0.4.0-beta.6.apk",
-    "gitee": "https://gitee.com/Sconance/CUG-Schedule/releases/download/v0.4.0-beta.6/CUG-Schedule-v0.4.0-beta.6.apk"
+    "name": "CUG-Schedule-v0.4.0-beta.7.apk",
+    "size": 1951987,
+    "sha256": "86f38b2d966b8706e3213054c1df153983d6aaacbc10d25f820419aca6ecb63b",
+    "github": "https://github.com/Sconance/CUG-Schedule/releases/download/v0.4.0-beta.7/CUG-Schedule-v0.4.0-beta.7.apk",
+    "gitee": "https://gitee.com/Sconance/CUG-Schedule/releases/download/v0.4.0-beta.7/CUG-Schedule-v0.4.0-beta.7.apk"
   }
 }
