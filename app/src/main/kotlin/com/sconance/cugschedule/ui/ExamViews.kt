@@ -15,7 +15,6 @@ import com.sconance.cugschedule.contract.Term
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -31,14 +30,7 @@ import java.time.DayOfWeek
 
 @Composable
 internal fun MainPage(exams: Boolean, switch: () -> Unit, content: @Composable () -> Unit) {
-    val glass = LocalGlass.current
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        // Keep the stationary ridges separate from moving weeks and the navigation bar.
-        if (glass) Spacer(Modifier.matchParentSize().graphicsLayer {
-            compositingStrategy = CompositingStrategy.Offscreen
-        }.mountains())
-        MainPageContent(exams, switch, content)
-    }
+    MainPageContent(exams, switch, content)
 }
 
 @Composable
@@ -46,7 +38,7 @@ private fun MainPageContent(exams: Boolean, switch: () -> Unit, content: @Compos
     val glass = LocalGlass.current
     Column(Modifier.fillMaxSize().navigationBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        PageMotion(Modifier.weight(1f).fillMaxWidth()) { content() }
+        PageMotion(Modifier.weight(1f).fillMaxWidth(), if (exams) 1 else 0) { content() }
         Surface(Modifier.fillMaxWidth(if (glass) .76f else 1f).padding(start = 10.dp, end = 10.dp, bottom = 5.dp),
             shape = RoundedCornerShape(if (glass) 36.dp else 24.dp),
             color = MaterialTheme.colorScheme.surface.copy(alpha = if (glass) .84f else 1f),

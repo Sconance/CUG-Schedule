@@ -46,7 +46,16 @@ class WidgetRefresh : BroadcastReceiver() {
             PAGE -> {
                 val id = intent.getIntExtra("id", -1)
                 if (id < 0) return
-                context.getSharedPreferences("widget-$id", 0).edit { putInt("page", intent.getIntExtra("next", 0)).putString("pageDate", LocalDate.now().toString()) }
+                val prefs = context.getSharedPreferences("widget-$id", 0)
+                val date = LocalDate.now().toString()
+                val previous = if (prefs.getString("pageDate", null) == date) prefs.getInt("page", 0) else 0
+                val delta = intent.getIntExtra("delta", 0)
+                val target = when {
+                    !intent.hasExtra("delta") -> intent.getIntExtra("next", 0)
+                    delta == 0 -> 0
+                    else -> (previous + delta).coerceIn(-5200, 5200)
+                }
+                prefs.edit { putInt("page", target).putString("pageDate", date) }
                 refresh(context, id)
             }
             REFRESH, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_DATE_CHANGED, Intent.ACTION_TIME_CHANGED,
@@ -60,12 +69,16 @@ private const val REFRESH = "com.sconance.cugschedule.UPDATE_WIDGETS"
 internal fun widgetRefresh(context: Context) = Intent(context, WidgetRefresh::class.java).setAction(REFRESH)
 
 private val widgetLock = Mutex()
+private val latestRefresh=java.util.concurrent.atomic.AtomicLong()
 private val worker = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 private fun BroadcastReceiver.refresh(context: Context, only: Int? = null,force:Boolean=false,invalidate:IntArray=intArrayOf()) {
     val pending = goAsync()
+    val batch=if(only==null && !force && invalidate.isEmpty()) latestRefresh.incrementAndGet() else null
     worker.launch {
         try {
+            if(batch!=null) kotlinx.coroutines.delay(100)
             widgetLock.withLock {
+                if(batch!=null && batch!=latestRefresh.get()) return@withLock
                 if(force) fingerprints.clear()
                 invalidate.forEach { fingerprints.remove(it) }
                 updateWidgets(context.applicationContext, only)
@@ -92,12 +105,12 @@ internal data class WidgetStyle(val table: String?, val color: Int, val alpha: I
                                val font: Int = 100, val days: Int = 3, val times: Boolean = false,
                                val mode: Int = 2, val fields: Int = 3, val hide: Boolean = false, val tomorrow: Boolean = false,
                                val books:Set<String>?=null, val room:Boolean=true,val seat:Boolean=true,
-                               val darkAuto:Boolean=false,val weight:Int=1,val mixed:Boolean=false) {
+                               val darkAuto:Boolean=false,val weight:Int=1,val mixed:Boolean=false,val mixedSeat:Boolean=false) {
     fun themed(dark:Boolean)=if(!darkAuto) this else copy(color=if(dark) 0xff192337.toInt() else android.graphics.Color.WHITE)
 
     fun save(context: Context, id: Int) {
         context.getSharedPreferences("widget-$id", 0).edit {
-            putBoolean("darkAuto",darkAuto).putInt("weight",weight).putBoolean("mixed",mixed)
+            putBoolean("darkAuto",darkAuto).putInt("weight",weight).putBoolean("mixed",mixed).putBoolean("mixedSeat",mixedSeat)
             putStringSet("books",books).putBoolean("room",room).putBoolean("seat",seat)
             putInt("mode",mode).putInt("fields",fields).putBoolean("hide",hide).putBoolean("tomorrow",tomorrow)
             putInt("font", font).putInt("days", days).putBoolean("times", times).remove("page")
@@ -112,7 +125,7 @@ internal fun widgetStyle(context: Context, id: Int) = context.getSharedPreferenc
     WidgetStyle(getString("table", null), getInt("color", android.graphics.Color.WHITE), getInt("alpha", 92), getInt("radius", 18),
         getInt("font", 100).coerceIn(80, 120), getInt("days", 3).coerceIn(1, 7), getBoolean("times", false),
         getInt("mode",2),getInt("fields",3),getBoolean("hide",false),getBoolean("tomorrow",false),
-        getStringSet("books",null),getBoolean("room",true),getBoolean("seat",true),getBoolean("darkAuto",false),getInt("weight",1),getBoolean("mixed",false))
+        getStringSet("books",null),getBoolean("room",true),getBoolean("seat",true),getBoolean("darkAuto",false),getInt("weight",1),getBoolean("mixed",false),getBoolean("mixedSeat",false))
 }
 
 internal fun widgetSize(options: Bundle, landscape: Boolean): Pair<Int, Int> {
@@ -201,7 +214,7 @@ private suspend fun updateWidgets(context: Context, only: Int?) {
         val boundary=if(dynamic) week?.lessons?.filter { it.date==day }?.map { l->
             week.timeOf(l)?.let { t -> when { now.toLocalTime()<t.start -> 0; now.toLocalTime()<t.end -> 1; else -> 2 } }
         } else null
-        val signature=listOf(kind,style,table,week?.lessons,upcoming?.lessons,day,display.colors,w,h,page,boundary,
+        val signature=listOf(kind,style,table,week?.lessons,upcoming?.lessons,day,display.colors,display.names,display.rooms,display.examColor,w,h,page,boundary,
             mixed,mixed.map { if(now<it.start) 0 else if(now<it.end) 1 else 2 },exam,exam?.let { left(now,it.start) }).hashCode()
         if(fingerprints[id]==signature && only==null) return@runCatching
         val result = drawScheduleWidget(kind, week, now, display, style, w, h, context.resources.displayMetrics.density,
@@ -217,12 +230,13 @@ private suspend fun updateWidgets(context: Context, only: Int?) {
             views.setOnClickPendingIntent(R.id.widget_page, PendingIntent.getBroadcast(context, id, more,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         }
-        val weekNav=kind==WidgetKind.WEEK && w>=190
-        for((viewId,delta) in listOf(R.id.widget_prev to -1,R.id.widget_next to 1)) {
-            views.setViewVisibility(viewId,if(weekNav) android.view.View.VISIBLE else android.view.View.GONE)
-            if(weekNav) {
+        val weekNav=kind==WidgetKind.WEEK && week != null && w>=190
+        for((viewId,delta) in listOf(R.id.widget_prev to -1,R.id.widget_next to 1, R.id.widget_current to 0)) {
+            val visible = weekNav && (delta != 0 || w >= 240)
+            views.setViewVisibility(viewId,if(visible) android.view.View.VISIBLE else android.view.View.GONE)
+            if(visible) {
                 views.setTextColor(viewId,style.ink)
-                val turn=widgetRefresh(context).setAction(PAGE).putExtra("id",id).putExtra("next",(page+delta).coerceIn(-5200,5200))
+                val turn=widgetRefresh(context).setAction(PAGE).putExtra("id",id).putExtra("delta",delta)
                     .setData("cugschedule://week/$id/$delta".toUri())
                 views.setOnClickPendingIntent(viewId,PendingIntent.getBroadcast(context,id,turn,
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))

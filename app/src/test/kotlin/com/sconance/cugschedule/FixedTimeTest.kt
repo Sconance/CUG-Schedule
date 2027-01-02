@@ -53,7 +53,8 @@ class FixedTimeTest {
         assertTrue(calendarText("x", "y", events).contains("20260831T062000Z"))
         val late = week.lessons.single().copy(fixed = at("23:55", "23:59"))
         val extra = ExamGrid(week, emptyList(), listOf(day), listOf(late))
-        assertTrue(extra.finish(late) <= extra.height && extra.start(late) >= week.periods.size)
+        assertEquals(week.periods.size, extra.height)
+        assertTrue(extra.finish(late) <= extra.height && extra.start(late) < extra.finish(late))
     }
 
     @Test fun upcomingIncludesMondayAcrossSunday() {

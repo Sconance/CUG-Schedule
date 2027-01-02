@@ -78,6 +78,11 @@ class MainActivity : ComponentActivity() {
         model.refreshDate()
     }
 
+    override fun onTrimMemory(level:Int) {
+        super.onTrimMemory(level)
+        if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) WallpaperCache.clear()
+    }
+
     override fun onStop() {
         unregisterReceiver(dateChanges)
         if (WidgetChanges.dirty.getAndSet(false)) sendBroadcast(widgetRefresh(this))

@@ -15,7 +15,7 @@ internal data class ExamBlock(val item: TimedExam, val top: Float, val bottom: F
     fun overlaps(from: Float, to: Float) = top < to && bottom > from
 }
 
-// All columns share period boundaries. Expand only breaks containing a timed endpoint.
+// The time axis always has one row per teaching period.
 internal class ExamGrid(private val week: WeekSchedule, rows: List<Exam>, dates: List<LocalDate>,
                         lessons: List<Lesson> = week.lessons) {
     private val timed = rows.mapNotNull { it.timed() }.filter { it.date in dates }
@@ -24,17 +24,8 @@ internal class ExamGrid(private val week: WeekSchedule, rows: List<Exam>, dates:
         lessons.filter { it.date in dates }.mapNotNull { lesson ->
             lesson.fixed?.let { Triple(lesson.date, it.start, it.end) }
         }
-    private val gaps = endpoints.flatMap { (date, from, to) ->
-        val periods = week.gridPeriods(date)
-        listOf(from, to).mapNotNull { time ->
-            if (periods.any { time >= it.start && time <= it.end } &&
-                !(time == from && periods.zipWithNext().any { (a, b) -> a.end == from && b.start == to })) null
-            else periods.count { it.end <= time }
-        }
-    }.toSet()
-    fun gap(index: Int) = index in gaps
-    fun top(index: Int) = (index + gaps.count { it <= index }).toFloat()
-    val height = week.periods.size + gaps.size
+    fun top(index: Int) = index.toFloat()
+    val height = week.periods.size
 
     // Stretch very short intervals within one row using the same monotone scale
     // for lessons, exams and the clock. Adjacent events always share one boundary.
@@ -43,7 +34,7 @@ internal class ExamGrid(private val week: WeekSchedule, rows: List<Exam>, dates:
         val short = events.mapNotNull { (_, a, b) ->
             val start = position(periods, a)
             val end = position(periods, b)
-            if (end - start < .55f && start.toInt() == kotlin.math.ceil(end).toInt() - 1) start to end else null
+            if (end > start && end - start < .55f && start.toInt() == kotlin.math.ceil(end).toInt() - 1) start to end else null
         }
         short.groupBy { it.first.toInt() }.mapValues { (row, ranges) ->
             val stops = (ranges.flatMap { listOf(it.first, it.second) } + listOf(row.toFloat(), row + 1f)).distinct().sorted()
@@ -65,9 +56,19 @@ internal class ExamGrid(private val week: WeekSchedule, rows: List<Exam>, dates:
         return start + (y - a) * (end - start) / (b - a)
     }
 
+    // A break has no height. Keep events entirely outside teaching hours
+    // accessible in the adjacent row, without changing their actual time.
+    private fun bounds(date: LocalDate, from: LocalTime, to: LocalTime): Pair<Float, Float> {
+        val start = locate(date, from)
+        val end = locate(date, to)
+        if (end > start) return start to end
+        val row = start.coerceIn(0f, height - 1f)
+        return row to row + 1f
+    }
+
     private fun span(lesson: Lesson): Pair<Float, Float> {
         val time = lesson.fixed ?: return top(lesson.firstPeriod - 1) to top(lesson.lastPeriod - 1) + 1
-        return locate(lesson.date, time.start) to locate(lesson.date, time.end)
+        return bounds(lesson.date, time.start, time.end)
     }
     private val spans = lessons.filter { it.date in dates }.associateWith(::span)
     fun start(lesson: Lesson) = (spans[lesson] ?: span(lesson)).first
@@ -85,7 +86,7 @@ internal class ExamGrid(private val week: WeekSchedule, rows: List<Exam>, dates:
         }
         val rows = week.gridPeriods(date)
         val i = rows.count { it.end < time }
-        if (rows.none { time in it.start..it.end } && !gap(i)) {
+        if (rows.none { time in it.start..it.end }) {
             return if (i in 1 until rows.size) top(i) else null
         }
         return locate(date, time)
@@ -97,13 +98,11 @@ internal class ExamGrid(private val week: WeekSchedule, rows: List<Exam>, dates:
             if (time in p.start..p.end) return top(i) +
                 (minutes - p.start.toSecondOfDay() / 60) * 60f / (p.end.toSecondOfDay() - p.start.toSecondOfDay())
         }
-        val i = periods.count { it.end < time }
-        val start = periods.getOrNull(i - 1)?.end?.toSecondOfDay()?.div(60) ?: 0
-        val end = periods.getOrNull(i)?.start?.toSecondOfDay()?.div(60) ?: 1440
-        return top(i) - 1 + (minutes - start).toFloat() / (end - start)
+        return top(periods.count { it.end < time })
     }
 
     val blocks = timed.map {
-        ExamBlock(it, locate(it.date, it.start), locate(it.date, it.end))
+        val (start, end) = bounds(it.date, it.start, it.end)
+        ExamBlock(it, start, end)
     }
 }

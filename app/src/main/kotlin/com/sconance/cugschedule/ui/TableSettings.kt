@@ -50,7 +50,7 @@ internal fun TableSettings(state: ScheduleUiState, table: Timetable,
     fun requestClose() { if (!saving) { if (dirty) discard = true else close() } }
     BackHandler { requestClose() }
     ExitConfirmation(discard,{discard=false},close)
-    Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().imePadding().padding(18.dp)) {
+    Column(Modifier.fillMaxSize().slidePage(3).safeDrawingPadding().imePadding().padding(18.dp)) {
         PageTitle(if (semesterOnly) "当前学期设置" else "课表详情", ::requestClose, !saving) {
             if (!semesterOnly) TextButton(openTable, enabled = !saving && !dirty) { Text("打开课表") }
         }

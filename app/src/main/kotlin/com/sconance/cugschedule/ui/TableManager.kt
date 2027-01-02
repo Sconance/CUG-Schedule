@@ -19,6 +19,7 @@ private enum class Operation(val label: String) {
 @Composable
 internal fun TableManager(state: ScheduleUiState, send: (ScheduleAction) -> Unit,
                           initialDetailId: String? = null, close: (Boolean) -> Unit) {
+    val listScroll = rememberScrollState()
     var detailId by rememberSaveable { mutableStateOf(initialDetailId) }
     var op by remember { mutableStateOf<Operation?>(null) }
     var pendingSave by remember { mutableStateOf(false) }
@@ -52,7 +53,7 @@ internal fun TableManager(state: ScheduleUiState, send: (ScheduleAction) -> Unit
             pendingSave = true
             send(ScheduleAction.EditTable(it))
         }
-    } else Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+    } else Column(Modifier.fillMaxSize().slidePage(2).safeDrawingPadding().verticalScroll(listScroll).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         PageTitle("课表管理", { close(false) }, !busy) {
             FilledTonalButton({ choose(Operation.CREATE) }, enabled = !busy) { Text("＋ 新建") }

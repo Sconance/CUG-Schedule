@@ -59,7 +59,7 @@ internal fun WidgetGuide() {
     TextButton({ tutorial = !tutorial }) { Text(if (tutorial) "收起教程" else "如何添加小部件？") }
     if (tutorial) {
         Text("长按桌面空白处 → 小部件（添加工具）→ CUG 课程表。拖到桌面后选择课表并保存。")
-        Text("长按小部件拖动边框调整大小。点 ⋯ 修改外观，点课程查看详情，点页码翻页。周课表可点左右箭头切周，次日回到本周。")
+        Text("长按小部件拖动边框调整大小。点 ⋯ 修改外观，点课程查看详情，点页码翻页。周课表点「上周」「下周」切换，点「本周」返回。宽度不足时隐藏「本周」，次日自动复位。")
     }
     if(installed.values.any { it.isNotEmpty() }) {
         FormSection("已添加")
@@ -71,9 +71,11 @@ internal fun WidgetGuide() {
     }
     FormSection("布局预览")
     val sample = remember { sampleWeek() }
+    var showing by remember { mutableStateOf(WidgetKind.NEXT) }
     labels.forEach { (kind,label) ->
         val (w,h)=kind.sizing
-        val preview by produceState<android.graphics.Bitmap?>(null,kind) {
+        val preview by produceState<android.graphics.Bitmap?>(null,kind,showing==kind) {
+            if(showing!=kind) { value=null; return@produceState }
             value=withContext(Dispatchers.Default) {
                 val week=sample
                 val now=week.monday.atTime(8,0)
@@ -81,7 +83,7 @@ internal fun WidgetGuide() {
             }
         }
         Row(verticalAlignment=Alignment.CenterVertically) {
-            Text(label,Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
+            TextButton({showing=kind},Modifier.weight(1f)) { Text(label + if(showing==kind) " ▴" else " ▾") }
             if(m.isRequestPinAppWidgetSupported) TextButton({
                 if(!m.requestPinAppWidget(ComponentName(c,kind.provider),null,null))
                     android.widget.Toast.makeText(c,"请长按桌面手动添加",android.widget.Toast.LENGTH_SHORT).show()

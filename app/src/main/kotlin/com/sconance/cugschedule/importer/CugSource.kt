@@ -61,7 +61,7 @@ internal const val GRID_SCRIPT = """
 private val hours = Regex("""\((\d{1,2})(?:-(\d{1,2}))?节\)(.+)""")
 private val segment = Regex("""第?(\d{1,3})(?:-(\d{1,3}))?周?(?:\(([单双])周?\))?""")
 
-class CugSource(private val json: String, val year: Int? = null, val semester: Int? = null) : ScheduleSource {
+class CugSource(private val json: String, val year: Int? = null, val semester: Int? = null, val suggestedStart:java.time.LocalDate?=null, val suggestedCampus:Campus?=null) : ScheduleSource {
     override fun parse(table: Timetable): ParsedSchedule {
         if (json.length > MAX_BYTES) throw ImportError("课表过大")
         val grid = JSONObject(json)

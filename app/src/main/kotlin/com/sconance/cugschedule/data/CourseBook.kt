@@ -73,9 +73,25 @@ internal fun List<Course>.expand(term: Term, week: Int): List<Lesson> {
         .sortedWith(compareBy(Lesson::date, Lesson::firstPeriod, Lesson::lastPeriod))
 }
 
+// Pager prefetch and committed navigation share immutable projections.
+private object PagePool {
+    private val pages=ArrayDeque<WeekSchedule>()
+    @Synchronized fun get(base: WeekSchedule, number: Int): WeekSchedule? =
+        pages.firstOrNull { it.week==number && it.courses===base.courses && it.term==base.term && it.campus==base.campus }
+
+    @Synchronized fun put(page: WeekSchedule): WeekSchedule {
+        get(page,page.week)?.let { return it }
+        pages.removeAll { it.courses!==page.courses }
+        if(pages.size>=5) pages.removeFirst()
+        pages.addLast(page)
+        return page
+    }
+}
+
 internal fun WeekSchedule.forPage(number: Int): WeekSchedule {
     require(number in term.browsingWeeks)
     if (number == week) return this
-    return WeekSchedule(term, number, term.firstMonday.plusWeeks(number - 1L), campus,
-        courses.expand(term, number), courses)
+    PagePool.get(this,number)?.let { return it }
+    return PagePool.put(WeekSchedule(term, number, term.firstMonday.plusWeeks(number - 1L), campus,
+        courses.expand(term, number), courses))
 }

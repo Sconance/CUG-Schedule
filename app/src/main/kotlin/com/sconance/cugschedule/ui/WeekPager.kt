@@ -1,6 +1,6 @@
 package com.sconance.cugschedule.ui
 
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.HorizontalPager
@@ -12,9 +12,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.drop
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.launch
 
 /** One settled week is committed for each gesture; let Pager prefetch in the drag direction. */
 @Composable
@@ -48,15 +54,125 @@ internal fun WeekPager(
     }
 }
 
-/** A small entrance transition, without delaying composition or intercepting interaction. */
+
+internal val slideSpec = tween<Float>(260, easing = androidx.compose.animation.core.CubicBezierEasing(.2f, 0f, 0f, 1f))
+
+internal class PageFrame(val content: GraphicsLayer, val background: GraphicsLayer) {
+    var hasBackground = false
+    var ready = false
+    fun clear() {
+        if (ready) content.record(androidx.compose.ui.unit.Density(1f), androidx.compose.ui.unit.LayoutDirection.Ltr, IntSize(1, 1)) {}
+        if (hasBackground) background.record(androidx.compose.ui.unit.Density(1f), androidx.compose.ui.unit.LayoutDirection.Ltr, IntSize(1, 1)) {}
+        ready = false
+        hasBackground = false
+    }
+}
+
+internal class NavigationMotion(
+    private val first: PageFrame,
+    private val second: PageFrame,
+    private val scope: kotlinx.coroutines.CoroutineScope
+) {
+    var current by mutableStateOf(first)
+        private set
+    var previous by mutableStateOf<PageFrame?>(null)
+        private set
+    val covers = mutableStateListOf<() -> Float>()
+    var backwards = false
+    private var depth: Int? = null
+    private var job: kotlinx.coroutines.Job? = null
+    var progress = Animatable(1f)
+
+
+    fun show(next: Int) {
+        val old = depth
+        depth = next
+        if (old == null || !current.ready) return
+        job?.cancel()
+        previous?.clear()
+        previous = current
+        current = if (current === first) second else first
+        backwards = next < old
+        val value = Animatable(0f)
+        progress = value
+        job = scope.launch {
+            value.animateTo(1f, slideSpec)
+            previous?.clear()
+            previous = null
+        }
+    }
+}
+
+internal val LocalNavigation = staticCompositionLocalOf<NavigationMotion?> { null }
+internal val LocalReturningForm = staticCompositionLocalOf { false }
+
+// Keep only display lists during navigation. The outgoing screen can stop its effects immediately.
 @Composable
-internal fun PageMotion(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    var visible by remember { mutableStateOf(false) }
-    val progress by animateFloatAsState(if (visible) 1f else 0f, tween(190, easing = androidx.compose.animation.core.LinearOutSlowInEasing), label = "page-enter")
-    val distance = with(LocalDensity.current) { 8.dp.toPx() }
-    LaunchedEffect(Unit) { visible = true }
-    Box(modifier.preferredFrameRate(FrameRateCategory.High).graphicsLayer {
-        alpha = .84f + .16f * progress
-        translationY = distance * (1f - progress)
-    }) { content() }
+internal fun NavigationHost(content: @Composable () -> Unit) {
+    val a = rememberGraphicsLayer()
+    val b = rememberGraphicsLayer()
+    val c = rememberGraphicsLayer()
+    val d = rememberGraphicsLayer()
+    val scope = rememberCoroutineScope()
+    val nav = remember(a,b,c,d) { NavigationMotion(PageFrame(a,b), PageFrame(c,d), scope) }
+    CompositionLocalProvider(LocalNavigation provides nav) {
+        Box(Modifier.fillMaxSize().mountains().drawWithContent {
+            val frame = nav.current
+            frame.content.record { this@drawWithContent.drawContent() }
+            frame.ready = true
+            val old = nav.previous
+            if (old == null || old.content.size != frame.content.size) {
+                if (frame.hasBackground) drawLayer(frame.background)
+                val cover = nav.covers.firstOrNull()?.invoke() ?: 0f
+                translate(-size.width * .16f * cover) { drawLayer(frame.content) }
+            } else {
+                val p = nav.progress.value
+                val front = if (nav.backwards) old else frame
+                val behind = if (nav.backwards) frame else old
+                val fraction = if (nav.backwards) p else 1f - p
+                val edge = size.width * fraction
+                clipRect(right = edge) {
+                    if (behind.hasBackground) drawLayer(behind.background)
+                    translate(-size.width * .18f * (1f - fraction)) { drawLayer(behind.content) }
+                }
+                clipRect(left = edge) {
+                    if (front.hasBackground) drawLayer(front.background)
+                    translate(edge) { drawLayer(front.content) }
+                }
+            }
+        }) { content() }
+    }
+}
+
+@Composable
+internal fun Modifier.stationaryWallpaper(): Modifier {
+    val nav = LocalNavigation.current ?: return this
+    return drawWithContent {
+        val frame = nav.current
+        frame.background.record { this@drawWithContent.drawContent() }
+        frame.hasBackground = true
+    }
+}
+
+@Composable
+internal fun Modifier.slidePage(depth: Int): Modifier {
+    val history = LocalNavigation.current
+    DisposableEffect(history, depth) {
+        history?.show(depth)
+        onDispose {}
+    }
+    return this
+}
+
+// Reveal a stationary opaque surface while only the form controls move.
+internal fun Modifier.formWindow(motion: () -> Float): Modifier = drawWithContent {
+    val edge = size.width * motion()
+    clipRect(left = edge.coerceAtLeast(0f), right = size.width + edge.coerceAtMost(0f)) {
+        this@drawWithContent.drawContent()
+    }
+}
+
+@Composable
+internal fun PageMotion(modifier: Modifier = Modifier, depth: Int = 2, content: @Composable () -> Unit) {
+    Box(modifier.slidePage(depth)) { content() }
 }

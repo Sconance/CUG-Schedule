@@ -13,6 +13,7 @@ import java.io.File
 import kotlin.coroutines.resume
 
 internal suspend fun clearAppCache(context: Context) = withContext(Dispatchers.Main.immediate) {
+    context.getSharedPreferences("portal-tips",0).edit().remove("enteredSchool").apply()
     val cookies = CookieManager.getInstance()
     withTimeout(15_000) {
         suspendCancellableCoroutine { continuation ->

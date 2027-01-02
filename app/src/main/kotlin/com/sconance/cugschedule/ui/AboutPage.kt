@@ -138,11 +138,12 @@ private fun PolicyText() {
 internal fun AboutPage(close: () -> Unit) {
     val state = LocalUpdates.current
     val context = LocalContext.current
+    val aboutScroll = rememberScrollState()
     var license by remember { mutableStateOf(false) }
     var privacy by remember { mutableStateOf(false) }
     BackHandler { if (privacy) privacy = false else if (license) license = false else close() }
     if (privacy) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
+        Column(Modifier.fillMaxSize().slidePage(3).safeDrawingPadding().padding(16.dp)) {
             PageTitle("隐私政策", { privacy = false })
             PolicyText()
         }
@@ -151,13 +152,13 @@ internal fun AboutPage(close: () -> Unit) {
     if (license) {
         val resources = LocalResources.current
         val text = remember(resources) { resources.openRawResource(R.raw.mit_license).bufferedReader().use { it.readText() } }
-        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
+        Column(Modifier.fillMaxSize().slidePage(3).safeDrawingPadding().padding(16.dp)) {
             PageTitle("MIT License", { license = false })
             Text(text, Modifier.verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodyMedium)
         }
         return
     }
-    Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+    Column(Modifier.fillMaxSize().slidePage(2).safeDrawingPadding().verticalScroll(aboutScroll).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         PageTitle("关于", close)
         Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primaryContainer,
@@ -187,6 +188,8 @@ internal fun AboutPage(close: () -> Unit) {
         if (log) AlertDialog(onDismissRequest = { log = false }, title = { Text("更新日志") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FormSection("Beta 9")
+                    Text("新增教务刷新记录、课程与考试搜索、课程和教室简称、每日安排数与考试座号显示。优化教务浏览、设置目录、明暗主题和分享预览。")
                     FormSection("Beta 8")
                     Text("进入教务管理后可一键导入本学期课表和考试。可自动识别当前查询页面，手动选择新建或同步到已有表，考试按需关联。")
                     Text("未排课课程可在课程管理中查看和补充时间。增强默认课程配色的区分度，精简设置、提醒和小部件教程。")

@@ -1,6 +1,0 @@
-<resources>
-    <style name="FormPageAnimation">
-        <item name="android:windowEnterAnimation">@anim/form_page_enter</item>
-        <item name="android:windowExitAnimation">@anim/form_page_exit</item>
-    </style>
-</resources>

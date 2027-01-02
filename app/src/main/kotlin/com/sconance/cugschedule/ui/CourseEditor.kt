@@ -58,7 +58,7 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
     val days = "一二三四五六日"
     val all = 1..week.term.weekCount
     val seedDate = maxOf(week.axisDate(preferredDate), week.term.startsOn.takeIf { week.week == 1 } ?: week.monday)
-    val seed = Meeting(seedDate.dayOfWeek, 1, 2, setOfNotNull(week.term.weekOn(seedDate)))
+    val seed = Meeting(seedDate.dayOfWeek, 1, 2, all.filter { week.term.firstMonday.plusWeeks(it-1L).with(seedDate.dayOfWeek)>=week.term.startsOn }.toSet())
     when (page) {
         Editor.Records, Editor.ExtraPicker -> {
             val extra = page == Editor.ExtraPicker
@@ -67,8 +67,8 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
                     if (extra) listOfNotNull((course to null).takeIf { course.details.pendingWeeks == null }) else course.records(week.term).map { course to it }
                 }
             }
-            FormPageDialog(onDismissRequest = close, title = { Text(if (extra) "选择补课课程" else "调停补课记录") },
-                confirmButton = { TextButton(close) { Text("关闭") } }, text = {
+            FormPageDialog(onDismissRequest = close, animateClose = !extra && !saving, title = { Text(if (extra) "选择补课课程" else "调停补课记录") },
+                confirmButton = { TextButton(LocalFormClose.current) { Text("关闭") } }, text = {
                     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (rows.isEmpty()) item { Text(if (extra) "暂无已排课课程" else "暂无调整记录") }
                         items(rows) { (course, record) ->
@@ -114,9 +114,9 @@ internal fun CourseEditor(page: Editor, week: WeekSchedule, result: CourseResult
             }
             var expanded by rememberSaveable { mutableStateOf(false) }
             val (placed, pending) = remember(courses) { courses.partition { it.details.pendingWeeks == null } }
-            FormPageDialog(onDismissRequest = close, title = { Text("课程管理 · ${week.courses.size} 门") },
+            FormPageDialog(onDismissRequest = close, animateClose = !saving, title = { Text("课程管理 · ${week.courses.size} 门") },
                 confirmButton = { Button({ open(Editor.Form(null, seed)) }) { Text("＋ 添加课程") } },
-                dismissButton = { TextButton(close) { Text("关闭") } }, text = {
+                dismissButton = { TextButton(LocalFormClose.current) { Text("关闭") } }, text = {
                     Column(Modifier.fillMaxSize()) {
                         undo()
                         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),

@@ -17,16 +17,16 @@ import java.util.Locale
 private fun LocalTime.minuteOfDay() = hour * 60 + minute
 
 internal fun writePoster(out: OutputStream, name: String, week: WeekSchedule,
-                         events: List<ShareEvent>, options: DisplayOptions) {
+                         events: List<ShareEvent>, options: DisplayOptions, scale: Int = 1) {
     val resolved = options.resolved(week.courses)
     val first = minOf(8, events.minOfOrNull { it.start.hour } ?: 8)
     val last = maxOf(18, events.maxOfOrNull { (it.end.minuteOfDay() + 59) / 60 } ?: 18)
     val step = minOf(248f, 4100f / (last - first))
     val top = 386f
     val height = (top + (last - first) * step + 138).toInt()
-    val bitmap = createBitmap(2160, height)
+    val bitmap = createBitmap(2160/scale, (height+scale-1)/scale)
     try {
-        val canvas = Canvas(bitmap)
+        val canvas = Canvas(bitmap).apply { scale(1f/scale,1f/scale) }
         canvas.drawColor(0xfff2f5fb.toInt())
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG)
         val navy = 0xff192c4b.toInt()

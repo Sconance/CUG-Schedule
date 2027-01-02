@@ -38,6 +38,13 @@ import com.sconance.cugschedule.presentation.WeekContent
 
 @Composable
 fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek: suspend (String, Int) -> WeekSchedule, shortcut: String? = null, link: android.content.Intent? = null) {
+    NavigationHost {
+        ImportPages(state,send,loadWeek,shortcut,link)
+    }
+}
+
+@Composable
+private fun ImportPages(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek: suspend (String, Int) -> WeekSchedule, shortcut: String?, link: android.content.Intent?) {
     val resolver = LocalContext.current.applicationContext.contentResolver
     var exams by rememberSaveable { mutableStateOf(shortcut=="exams") }
     val active = state.catalog.tables.find { it.id == state.activeTableId }
@@ -100,6 +107,9 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
     var examImport by rememberSaveable { mutableStateOf(false) }
     var quickExamRows by remember { mutableStateOf<List<Exam>?>(null) }
     var sharing by rememberSaveable { mutableStateOf(false) }
+    var refreshTable by remember { mutableStateOf<String?>(null) }
+    var changes by remember { mutableStateOf("") }
+    val portalHistory=remember { android.os.Bundle() }
     var browser by remember { mutableStateOf(false) }
     var source by remember { mutableStateOf<ScheduleSource?>(null) }
     val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
@@ -122,9 +132,9 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
         return
     }
     if (manage) {
-        PageMotion(Modifier.fillMaxSize()) { TableManager(state, send, initialDetail) { opened ->
+        TableManager(state, send, initialDetail) { opened ->
             manage = false; initialDetail = null; settings = tablesFromSettings && !opened; tablesFromSettings = false
-        } }
+        }
         return
     }
     if (exams) {
@@ -142,7 +152,7 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
                     changed()
                     loaded = Result.success(lists.getOrThrow().filterNot { it.id == id })
                 }, initialImport = examImport, initialExam = initialExam, initialAdd = addingExam,
-                    preferredDate = state.pickedDate ?: state.today, initialRows = quickExamRows,
+                    preferredDate = state.pickedDate ?: state.today, initialRows = quickExamRows, history=portalHistory,
                 onCourseImport = { imported ->
                     source = imported; browser = false; exams = false; examImport = false; quickExamRows = null; hub = true
                 }) {
@@ -151,18 +161,21 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
         }
         return
     }
-    if (settings) {
-        PageMotion(Modifier.fillMaxSize()) { SettingsHub(state, { settings = false }, { openTables(fromSettings = true) },
-            { settings = false; fromSettings = "courses" }, { settings = false; fromSettings = "records" }, settingsScroll) }
-        return
+    val settingsEditor = fromSettings == "courses" || fromSettings == "records"
+    if (settings || settingsEditor) {
+        SettingsHub(state, { settings = false }, { openTables(fromSettings = true) },
+            { settings = false; fromSettings = "courses" }, { settings = false; fromSettings = "records" }, settingsScroll) { send(ScheduleAction.ClearTableResult); semester=true }
+        if (!settingsEditor) return
     }
     val forms = rememberSaveableStateHolder()
     val result = state.importState
     val close = {
         send(ScheduleAction.CloseImport)
         forms.removeState("target")
+        browser = source is CugSource && result !is ImportState.Saved
+        if(!browser) portalHistory.clear()
         source = null
-        browser = false
+        refreshTable=null
         hub = result !is ImportState.Saved
     }
     when {
@@ -177,24 +190,40 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
                 is ImportState.Preview -> {
                     val check = rememberConflictCheck()
                     val plan = result.plan
-                    if (plan.isNew && plan.school && (plan.lessons.isNotEmpty() || plan.pending.isNotEmpty()) && plan.conflicts.isEmpty() && plan.warnings.isEmpty()) {
+                    if(plan.school) SideEffect { changes="检测新增 "+plan.courses(true).size+" 门 · 可更新 "+plan.revisions.size+" 门 · 待核对 "+plan.missing.size+" 门" }
+                    if(plan.school && !plan.isNew && plan.warnings.isEmpty() && plan.conflicts.isEmpty() &&
+                        plan.lessons.isEmpty() && plan.pending.isEmpty() && plan.revisions.isEmpty() && plan.missing.isEmpty() && plan.linkable.isEmpty()) {
+                        LaunchedEffect(plan) {
+                            context.noteSync(plan.table.id,"没有变化")
+                            android.widget.Toast.makeText(context,"课表已是最新",android.widget.Toast.LENGTH_SHORT).show()
+                            close();browser=false;portalHistory.clear();hub=false
+                        }
+                    } else if (plan.isNew && plan.school && (plan.lessons.isNotEmpty() || plan.pending.isNotEmpty()) && plan.conflicts.isEmpty() && plan.warnings.isEmpty()) {
                         LaunchedEffect(plan) { send(ScheduleAction.ConfirmImport()) }
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                     } else PreviewScreen(plan, back, { action ->
                         check.run({ importExamConflicts(result.plan, action.includeConflicts, action.choice, lists.getOrThrow()) }) {
                             send(action)
                         }
-                    }) { close(); hub = false }
+                    }) { if(plan.school && plan.warnings.isEmpty()) context.noteSync(plan.table.id,"没有变化"); close(); browser=false; portalHistory.clear(); hub = false }
                     ConflictDialog(check)
                 }
-                else -> Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().padding(24.dp),
+                else -> Column(Modifier.fillMaxSize().slidePage(5).safeDrawingPadding().padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     when (result) {
                         is ImportState.Saved -> LaunchedEffect(result) {
+                            if(source is CugSource) context.noteSync(result.tableId,changes+" · 已选更新 "+result.choice.updates.size+" · 移除 "+result.choice.removals.size)
                             android.widget.Toast.makeText(context, "课表已保存", android.widget.Toast.LENGTH_SHORT).show()
                             close()
                         }
-                        is ImportState.Failed -> Text(result.message)
+                        is ImportState.Failed -> {
+                            Text(result.message)
+                            if(source is CugSource) OutlinedButton({close()}) { Text("返回教务重新查询") }
+                            else OutlinedButton({
+                                close()
+                                file.launch(arrayOf("text/calendar","application/ics","text/x-vcalendar","application/octet-stream"))
+                            }) { Text("重新选择文件") }
+                        }
                         else -> {
                             LinearProgressIndicator()
                             Text(if (result == ImportState.Saving) "正在保存" else "正在检查课表")
@@ -206,9 +235,15 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
                 }
             }
         }
-        browser -> CugBrowser(close, onExams = { imported ->
-            quickExamRows = imported; browser = false; examImport = true; exams = true
-        }) { source = it; browser = false }
+        browser -> CugBrowser(close, refreshKind=refreshTable?.let { com.sconance.cugschedule.importer.QuickKind.COURSES }, history=portalHistory, onExams = { imported ->
+            hub = false; quickExamRows = imported; browser = false; examImport = true; exams = true
+        }) { incoming ->
+            source=incoming; browser=false
+            val target=active?.takeIf { it.id==refreshTable && incoming.year!=null && incoming.semester!=null &&
+                it.term.startDate.schoolTermName()==incoming.year.toString()+"-"+(incoming.year+1)+" 学年第 "+incoming.semester+" 学期" }
+            refreshTable=null
+            if(target!=null) send(ScheduleAction.PreviewImport(incoming, ImportTarget.Existing(target.id)))
+        }
         source != null -> {
             forms.SaveableStateProvider("target") {
                 TargetScreen(state, close, source as? CugSource) { target ->
@@ -217,7 +252,7 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
             }
         }
         hub -> PageMotion(Modifier.fillMaxSize()) { ImportCenter(active, { hub = false }, { browser = true },
-            { file.launch(arrayOf("text/calendar", "application/ics", "text/x-vcalendar", "application/octet-stream")) }, { examImport = true; exams = true }) }
+            { file.launch(arrayOf("text/calendar", "application/ics", "text/x-vcalendar", "application/octet-stream")) }) }
         else -> {
             val check = rememberConflictCheck()
             val ready = (state.content as? WeekContent.Ready)?.schedule
@@ -229,6 +264,7 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
                 return
             }
             fun dispatch(action: ScheduleAction) {
+                if (action is ScheduleAction.JumpDate) fromSettings = null
                 if (action !is ScheduleAction.EditCourse || active == null || ready == null ||
                     action.edit is CourseEdit.Cancel || action.edit is CourseEdit.Delete) {
                     send(action)
@@ -243,14 +279,16 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
             val byMonday = remember(lists, active?.id) {
                 lists.getOrNull().orEmpty().indexByMonday(active?.id)
             }
-            MainPage(false, { exams = true }) {
+            val schedule: @Composable () -> Unit = {
                 ScheduleScreen(state, ::dispatch, exams = { week ->
                     byMonday[week.monday].orEmpty()
                 }, manageExams = { exams = true },
-                    inspectExam = { initialExam = it; exams = true },
+                    inspectExam = { fromSettings = null; initialExam = it; exams = true },
+                    searchableExams=remember(lists) { lists.getOrNull().orEmpty().filterNot { it.archived }.flatMap { it.rows }.distinct() },
                     hasLinkedExams = byMonday.isNotEmpty(), allExams=remember(byMonday){byMonday.values.flatten()},
                     quickImport = { hub = true },
                     quickTables = { openTables() },
+                    refreshSchool={portalHistory.clear();refreshTable=active?.id;browser=true},
                     editSemester = { send(ScheduleAction.ClearTableResult); semester = true },
                     addExam = { addingExam = true; exams = true },
                     quickSettings = { settings = true }, savedScroll = timetableScroll, editorFromSettings = fromSettings,
@@ -261,6 +299,7 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
                     }
                 }
             }
+            if (settingsEditor) schedule() else MainPage(false, { exams = true }, schedule)
             ConflictDialog(check)
         }
     }
@@ -269,7 +308,7 @@ fun ImportHost(state: ScheduleUiState, send: (ScheduleAction) -> Unit, loadWeek:
 @Composable
 internal fun TargetScreen(state: ScheduleUiState, close: () -> Unit, school: CugSource?, preview: (ImportTarget) -> Unit) {
     val tables = state.catalog.tables.filterNot { it.archived }
-    val defaultDate = LocalUpdates.current.semester.start
+    val defaultDate = school?.suggestedStart ?: LocalUpdates.current.semester.start
     val year = school?.year
     val half = school?.semester
     val termName = if (year != null && half != null) "$year-${year + 1} 学年第 $half 学期" else null
@@ -281,17 +320,17 @@ internal fun TargetScreen(state: ScheduleUiState, close: () -> Unit, school: Cug
     val date = userDate ?: defaultDate.toString()
     var count by rememberSaveable { mutableStateOf("20") }
     val preferred = defaultCampus()
-    var campus by rememberSaveable { mutableStateOf(preferred) }
+    var campus by rememberSaveable { mutableStateOf(school?.suggestedCampus ?: preferred) }
     val start = runCatching { LocalDate.parse(date) }.getOrNull()
     val weeks = count.toIntOrNull()
     val wrongTerm = termName != null && start?.schoolTermName() != termName
     val duplicate = state.catalog.tables.any { it.name == name.trim() }
     val target = tables.find { it.id == id }
     var discard by remember { mutableStateOf(false) }
-    val cancel = { if (creating && (name.isNotBlank() || userDate != null || campus != preferred || count != "20")) discard = true else close() }
+    val cancel = { if (creating && (name.isNotBlank() || userDate != null || campus != (school?.suggestedCampus ?: preferred) || count != "20")) discard = true else close() }
     ExitConfirmation(discard, { discard = false }, close)
     BackHandler { cancel() }
-    Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().imePadding().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().slidePage(4).safeDrawingPadding().imePadding().padding(16.dp)) {
         PageTitle(if (school == null) "导入日历" else "导入课表", cancel)
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -306,6 +345,7 @@ internal fun TargetScreen(state: ScheduleUiState, close: () -> Unit, school: Cug
                         singleLine = true, isError = duplicate)
                     if (duplicate) Text("名称已使用", color = MaterialTheme.colorScheme.error)
                     CampusPair(campus, preferred) { campus = it }
+                    if(school?.suggestedStart!=null && userDate==null) Text("按教务周次推算第一周周一",style=MaterialTheme.typography.bodySmall)
                     DateButton(start ?: state.today) { userDate = it.toString() }
                     if (wrongTerm) Text("请选择 $termName 的开学日期", color = MaterialTheme.colorScheme.error)
                     OutlinedTextField(count, { count = it.filter(Char::isDigit).take(3) }, Modifier.fillMaxWidth(),
@@ -396,7 +436,7 @@ private fun PreviewScreen(plan: ImportPreview, back: () -> Unit, send: (Schedule
     val cancel = { if (choice != SyncChoice() || include) discard = true else back() }
     BackHandler { cancel() }
     ExitConfirmation(discard, { discard = false }, back)
-    Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().slidePage(5).safeDrawingPadding().padding(16.dp)) {
         PageTitle(if (plan.isNew) "导入课表" else "同步课表", cancel)
         Text(plan.table.name, style = MaterialTheme.typography.titleLarge)
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 12.dp),

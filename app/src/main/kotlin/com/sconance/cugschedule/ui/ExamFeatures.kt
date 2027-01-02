@@ -11,16 +11,19 @@ import com.sconance.cugschedule.data.ExamTable
 import java.time.*
 import java.io.OutputStream
 
-internal fun List<Exam>.visibleExams(now:LocalDateTime,filter:Int,query:String):List<Exam> =
-    map { it to it.timed() }.filter { (e,t) ->
-        val matches=listOf("kcmc","kch","cdmc","ksmc","cdxqmc").any { e.fields[it].orEmpty().contains(query.trim(),true) }
+internal fun List<Exam>.chronological() = sortedBy { e -> e.timed()?.let { it.date.atTime(it.start) } ?: LocalDateTime.MAX }
+
+internal fun List<Exam>.visibleExams(now:LocalDateTime,filter:Int,query:String, ordered:Boolean=false):List<Exam> =
+    (if(ordered) this else chronological()).filter { e ->
+        val t=e.timed()
+        val matches=query.isBlank() || listOf("kcmc","kch","cdmc","ksmc","cdxqmc").any { e.fields[it].orEmpty().contains(query.trim(),true) }
         matches && when(filter) {
             1 -> t!=null && t.date.atTime(t.end)>now
             2 -> t!=null && t.date.atTime(t.end)<=now
             3 -> t==null
             else -> true
         }
-    }.sortedBy { (_,t)-> t?.date?.atTime(t.start) ?: LocalDateTime.MAX }.map { it.first }
+    }
 
 @Composable
 internal fun ShareExams(book:ExamTable,rows:List<Exam>,close:()->Unit) {
@@ -33,11 +36,11 @@ internal fun ShareExams(book:ExamTable,rows:List<Exam>,close:()->Unit) {
     ShareScreen(Timetable(book.name,week.term,week.campus),week,rows,examOnly=true,close=close)
 }
 
-internal fun examPoster(out:OutputStream,name:String,rows:List<Exam>,rooms:Boolean) {
+internal fun examPoster(out:OutputStream,name:String,rows:List<Exam>,rooms:Boolean,scale:Int=1) {
     val step=minOf(210,12000/rows.size.coerceAtLeast(1)).coerceAtLeast(1)
-    val bitmap=createBitmap(1440,280+rows.size*step)
+    val bitmap=createBitmap(1440/scale,(280+rows.size*step+scale-1)/scale)
     try {
-        val canvas=Canvas(bitmap)
+        val canvas=Canvas(bitmap).apply { scale(1f/scale,1f/scale) }
         canvas.drawColor(0xffeef4fb.toInt())
         val paint=TextPaint(Paint.ANTI_ALIAS_FLAG)
         fun text(s:String,x:Float,y:Float,size:Float,width:Float,accent:Boolean=false) {

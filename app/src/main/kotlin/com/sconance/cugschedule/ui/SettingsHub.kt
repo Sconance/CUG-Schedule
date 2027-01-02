@@ -15,7 +15,7 @@ import com.sconance.cugschedule.presentation.*
 
 @Composable
 internal fun SettingsHub(state: ScheduleUiState, close: () -> Unit, tables: () -> Unit,
-                         courses: () -> Unit, records: () -> Unit, scroll: ScrollState) {
+                         courses: () -> Unit, records: () -> Unit, scroll: ScrollState, semester: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("general", 0) }
     var campus by remember { mutableStateOf(prefs.preferredCampus()) }
@@ -23,7 +23,7 @@ internal fun SettingsHub(state: ScheduleUiState, close: () -> Unit, tables: () -
     var appearance by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
     var section by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
-    if(section.isNotEmpty()) {
+    if(section in listOf("学期统计","桌面小部件","通知与提醒","课程提醒","考试提醒")) {
         ToolsPage(section,state.catalog,state.activeTableId) { section="" }
         return
     }
@@ -34,41 +34,32 @@ internal fun SettingsHub(state: ScheduleUiState, close: () -> Unit, tables: () -
     val table = state.catalog.tables.find { it.id == state.activeTableId }
     val style = remember { context.getSharedPreferences("appearance", 0) }
     var theme by remember { mutableStateOf(style.themeMode()) }
-    val default = state.catalog.tables.find { it.id == state.catalog.defaultId }
-    BackHandler { if (appearance) appearance = false else close() }
+    BackHandler { if (appearance) appearance = false else if(section.isNotEmpty()) section="" else close() }
     if (appearance && table != null) {
         val displayPrefs = remember(table.id) { context.getSharedPreferences("display-${table.id}", 0) }
         DisplaySettings(displayPrefs.options(), (state.content as? WeekContent.Ready)?.schedule, { appearance = false }) {
             it.save(displayPrefs); context.sendBroadcast(com.sconance.cugschedule.widgetRefresh(context)); appearance = false
         }
     }
-    Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().verticalScroll(scroll).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        PageTitle("设置", close)
-        FormSection("当前课表")
-        HubRow("课表管理", default?.let { "默认：${it.name}" } ?: "尚未设置默认课表", tables, mark = Mark.Calendar)
-        HubRow("课程管理", "", courses, state.content is WeekContent.Ready, Mark.Calendar)
-        HubRow("调课记录", "", records, state.content is WeekContent.Ready, Mark.File)
-        HubRow("学期统计",table?.name.orEmpty(),{ section="学期统计" },table!=null,Mark.File)
-        FormSection("个性化")
-        var styleOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-        HubRow("外观与主题", if (styleOpen) "收起" else theme.label, { styleOpen = !styleOpen }, mark = Mark.Palette)
-        if (styleOpen) Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
+
+    if(section.isNotEmpty()) {
+        Column(Modifier.fillMaxSize().slidePage(2).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement=Arrangement.spacedBy(12.dp)) {
+            PageTitle(section,{section=""})
+            when(section) {
+                "外观与主题" -> Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassStylePicker(LocalGlass.current) { glass -> style.edit { putBoolean("glass", glass) } }
+                GlassStylePicker(LocalGlass.current) { glass,jade -> style.edit { putBoolean("glass", glass); putBoolean("jade",jade) } }
+                Text("明暗模式",style=MaterialTheme.typography.titleMedium)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ThemeMode.entries.forEach { mode ->
-                        FilterChip(theme == mode, { theme = mode; style.edit { putString("mode", mode.name) } }, { Text(mode.label) })
+                        FilterChip(theme == mode, { theme = mode; style.edit { putString("mode", mode.name) } }, { Text(if(mode==ThemeMode.DARK) "夜航深色" else mode.label) })
                     }
                 }
             }
         }
-        HubRow("课表显示", table?.name ?: "请先新建课表", { appearance = true }, table != null, mark = Mark.Palette)
-        HubRow("桌面小部件","",{ section="桌面小部件" },mark=Mark.Palette)
-        FormSection("提醒")
-        HubRow("通知与提醒","",{ section="通知与提醒" },mark=Mark.Calendar)
-        FormSection("通用")
-        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
+
+                "默认校区" -> Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("新课表默认校区", style = MaterialTheme.typography.titleMedium)
                 CampusPair(campus, campus) {
@@ -77,7 +68,7 @@ internal fun SettingsHub(state: ScheduleUiState, close: () -> Unit, tables: () -
                 }
             }
         }
-        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
+                "启动设置" -> Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("启动时恢复上次课表", style = MaterialTheme.typography.titleSmall)
@@ -86,11 +77,60 @@ internal fun SettingsHub(state: ScheduleUiState, close: () -> Unit, tables: () -
                 Switch(last, { last = it; prefs.edit { putBoolean("restoreLast", it) } })
             }
         }
-        Spacer(Modifier.height(6.dp))
-        ClearCacheRow()
-        Spacer(Modifier.height(6.dp))
-        FormSection("其他")
-        HubRow("关于", "", { about = true })
+
+                "存储与缓存" -> ClearCacheRow()
+            }
+        }
+        return
+    }
+    Column(Modifier.fillMaxSize().slidePage(1).safeDrawingPadding().verticalScroll(scroll).padding(16.dp),
+        verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        PageTitle("设置",close)
+        val ready=state.content is WeekContent.Ready
+        Group("教学管理") {
+            Item("课表管理",Mark.Calendar,action=tables)
+            Item("学期设置",Mark.Calendar,table!=null,semester)
+            Item("课程管理",Mark.File,ready,courses)
+            Item("调课记录",Mark.Update,ready,records)
+            Item("学期统计",Mark.Exam,table!=null) { section="学期统计" }
+        }
+        Group("个性化") {
+            Item("外观与主题",Mark.Palette) { section="外观与主题" }
+            Item("课表显示",Mark.Calendar,table!=null) { appearance=true }
+            Item("桌面小部件",Mark.Share) { section="桌面小部件" }
+        }
+        Group("通知") {
+            Item("课程提醒",Mark.Calendar) { section="课程提醒" }
+            Item("考试提醒",Mark.Exam) { section="考试提醒" }
+            Item("提醒管理",Mark.Info) { section="通知与提醒" }
+        }
+        Group("通用") {
+            Item("默认校区",Mark.Import) { section="默认校区" }
+            Item("启动设置",Mark.Update) { section="启动设置" }
+            Item("存储与缓存",Mark.Clear) { section="存储与缓存" }
+            Item("关于",Mark.Info) { about=true }
+        }
+    }
+}
+
+@Composable
+private fun Group(label:String, content:@Composable ColumnScope.()->Unit) {
+    Text(label,Modifier.padding(start=6.dp,top=6.dp),style=MaterialTheme.typography.labelLarge,
+        color=MaterialTheme.colorScheme.onSurfaceVariant)
+    Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface.copy(alpha=if(LocalGlass.current) .87f else 1f)) {
+        Column(Modifier.padding(vertical=3.dp),content=content)
+    }
+}
+
+@Composable
+private fun Item(text:String,mark:Mark,enabled:Boolean=true,action:()->Unit) {
+    val scheme=MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().clickable(enabled=enabled,onClick=action).heightIn(min=50.dp).padding(horizontal=14.dp),
+        verticalAlignment=Alignment.CenterVertically) {
+        MarkIcon(mark,plain=true)
+        Text(text,Modifier.weight(1f).padding(horizontal=12.dp),style=MaterialTheme.typography.bodyLarge,
+            color=if(enabled) scheme.onSurface else scheme.outline)
+        if(enabled) Text("›",style=MaterialTheme.typography.titleLarge,color=scheme.outline)
     }
 }
 
@@ -112,9 +152,9 @@ internal fun HubRow(title: String, description: String, action: () -> Unit, enab
 
 @Composable
 internal fun ImportCenter(active: Timetable?, close: () -> Unit, school: () -> Unit,
-                          calendar: () -> Unit, exams: () -> Unit) {
+                          calendar: () -> Unit) {
     BackHandler(onBack = close)
-    Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         PageTitle("导入与同步", close)
         if (active != null) Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primaryContainer,
@@ -125,8 +165,7 @@ internal fun ImportCenter(active: Timetable?, close: () -> Unit, school: () -> U
                 Text("${active.campus.label()} · ${active.term.weekCount} 周")
             }
         }
-        HubRow("教务课表导入", "", school, mark = Mark.Calendar)
-        HubRow("教务考试导入", "", exams, mark = Mark.Exam)
+        HubRow("地大教务导入", "", school, mark = Mark.Calendar)
         HubRow("ICS 日历导入", "", calendar, mark = Mark.File)
     }
 }

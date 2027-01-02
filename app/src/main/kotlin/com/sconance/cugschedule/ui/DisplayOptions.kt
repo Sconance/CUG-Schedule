@@ -33,7 +33,9 @@ internal data class DisplayOptions(
     val gridLines: Boolean = false,
     val splitOverlap:Boolean=false,
     val compact: Boolean = false,
-    val shortRooms: Boolean = true
+    val shortRooms: Boolean = true,
+    val names:Map<String,String> = emptyMap(), val rooms:Map<String,String> = emptyMap(),
+    val dailyCount:Boolean=false, val showSeat:Boolean=false,val examType:Boolean=false,val examColor:Int?=null
 ) : java.io.Serializable {
     fun save(prefs: SharedPreferences) {
         com.sconance.cugschedule.WidgetChanges.dirty.set(true)
@@ -55,6 +57,10 @@ internal data class DisplayOptions(
                 .putInt("opacity", opacity)
                 .putInt("scheme", scheme).putBoolean("gridLines", gridLines).putBoolean("splitOverlap",splitOverlap)
             background?.let { putInt("background", it) }
+            names.forEach { (k,v)->putString("alias:$k",v) }
+            rooms.forEach { (k,v)->putString("roomAlias:$k",v) }
+            putBoolean("dailyCount",dailyCount).putBoolean("showSeat",showSeat).putBoolean("examType",examType)
+            examColor?.let { putInt("examColor",it) }
             colors.forEach { (id, color) -> putInt("course:$id", color) }
         }
     }
@@ -78,8 +84,14 @@ internal fun SharedPreferences.options() = DisplayOptions(
     getInt("mask", 0).coerceIn(0, 80),
     getInt("opacity", 100).coerceIn(40, 100),
     getInt("scheme", 0).coerceIn(0, 3), getBoolean("gridLines", false),getBoolean("splitOverlap",false),
-    getBoolean("compact", false), getBoolean("shortRooms", true)
+    getBoolean("compact", false), getBoolean("shortRooms", true),
+    aliases("alias:"),aliases("roomAlias:"),getBoolean("dailyCount",false),getBoolean("showSeat",false),
+    getBoolean("examType",false),all["examColor"] as? Int
 )
+
+private fun SharedPreferences.aliases(prefix:String)=all.entries.mapNotNull { (key,value)->
+    if(key.startsWith(prefix) && value is String) key.removePrefix(prefix) to value else null
+}.toMap()
 
 internal fun DisplayOptions.label(lesson: Lesson, name: String = lesson.name) = listOfNotNull(
     name, lesson.room?.takeIf { room }?.let { "@${it.roomLabel(shortRooms)}" }, lesson.teacher?.takeIf { teacher }

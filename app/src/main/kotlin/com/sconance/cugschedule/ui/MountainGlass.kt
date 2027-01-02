@@ -17,14 +17,16 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import kotlin.math.sin
 
+internal val LocalJade = staticCompositionLocalOf { false }
 internal val LocalGlass = staticCompositionLocalOf { false }
 
 // Keep ridge paths and brushes until the window or palette changes.
 @Composable
-internal fun Modifier.mountains(enabled: Boolean = LocalGlass.current): Modifier {
+internal fun Modifier.mountains(enabled: Boolean = LocalGlass.current, jade:Boolean=LocalJade.current): Modifier {
     if (!enabled) return this
     val night = MaterialTheme.colorScheme.background.luminance() < .5f
     val sky = if (night) listOf(Color(0xFF102344), Color(0xFF142439), Color(0xFF22516B))
+        else if(jade) listOf(Color(0xFFCEE9DB),Color(0xFFFFFDF3),Color(0xFFDCEDE3))
         else listOf(Color(0xFFCDEAFF), Color(0xFFF3FAFF), Color(0xFFCEEEFA))
     return drawWithCache {
         val gradient = Brush.verticalGradient(sky)
@@ -47,7 +49,7 @@ internal fun Modifier.mountains(enabled: Boolean = LocalGlass.current): Modifier
         onDrawBehind {
             drawRect(gradient)
             layers.forEachIndexed { i, path ->
-                drawPath(path, Color(0xFF159EC4).copy(alpha = .11f + .045f * i))
+                drawPath(path, (if(jade) Color(0xFF137555) else Color(0xFF159EC4)).copy(alpha = .11f + .045f * i))
             }
             lines.forEach { drawPath(it, Color.White.copy(alpha = .36f), style = stroke) }
         }
@@ -55,24 +57,26 @@ internal fun Modifier.mountains(enabled: Boolean = LocalGlass.current): Modifier
 }
 
 @Composable
-internal fun GlassStylePicker(glass: Boolean, select: (Boolean) -> Unit) {
+internal fun GlassStylePicker(glass: Boolean, select: (Boolean,Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        listOf(false, true).forEach { style ->
+        listOf("晴川","山岚玻璃","青岚").forEachIndexed { index,label ->
+            val style=index>0
+            val jade=index==2
             val scheme = MaterialTheme.colorScheme
-            val picked = style == glass
+            val picked = style == glass && (!style || jade==LocalJade.current)
             Surface(Modifier.weight(1f), shape = RoundedCornerShape(18.dp),
                 color = scheme.background, border = BorderStroke(if (picked) 2.dp else 1.dp,
                     if (picked) scheme.primary else scheme.outlineVariant)) {
-                Column(Modifier.clickable { select(style) }.padding(7.dp),
+                Column(Modifier.clickable { select(style,jade) }.padding(7.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    Row(Modifier.fillMaxWidth().height(64.dp).mountains(style).padding(6.dp),
+                    Row(Modifier.fillMaxWidth().height(64.dp).mountains(style,jade).padding(6.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         repeat(5) { i ->
                             Spacer(Modifier.weight(1f).padding(top = (i * 13 % 30).dp)
                                 .height(22.dp).background(palette[i % palette.size].copy(alpha = .7f), RoundedCornerShape(4.dp)))
                         }
                     }
-                    Text((if (picked) "✓ " else "") + if (style) "山岚玻璃" else "经典",
+                    Text((if (picked) "✓ " else "") + label,
                         color = if (picked) scheme.primary else scheme.onSurface,
                         style = MaterialTheme.typography.labelLarge)
                 }

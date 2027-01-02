@@ -18,7 +18,7 @@ internal fun academicPage(raw: String?): Boolean {
         !path.contains("login", ignoreCase = true) && !path.contains("logout", ignoreCase = true)
 }
 
-internal fun quickCourseSource(data: JSONObject, year: Int, semester: Int): CugSource {
+internal fun quickCourseSource(data: JSONObject, year: Int, semester: Int, start:java.time.LocalDate?=null): CugSource {
     require(year in 2000..2100 && semester in 1..2)
     val records = data.optJSONArray("kbList") ?: throw ImportError("教务未返回个人课表")
     if (records.length() == 0 && (data.optJSONArray("sjkList")?.length() ?: 0) == 0) throw ImportError("当前学期暂无课程，原课表已保留")
@@ -54,7 +54,15 @@ internal fun quickCourseSource(data: JSONObject, year: Int, semester: Int): CugS
 
     val encoded = json.toString()
     if (encoded.length > MAX_BYTES) throw ImportError("教务课表数据过大")
-    return CugSource(encoded, year, semester)
+    val sites=(0 until rows.length()).mapNotNull {
+        val label=rows.getJSONObject(it).optString("campus")
+        when {
+            "未来城" in label -> com.sconance.cugschedule.contract.Campus.FUTURE_CITY
+            "南望山" in label -> com.sconance.cugschedule.contract.Campus.NANWANGSHAN
+            else -> null
+        }
+    }
+    return CugSource(encoded, year, semester,start,sites.distinct().singleOrNull())
 }
 
 internal fun quickExams(data: JSONObject, year: Int, semester: Int): List<Exam> {
@@ -94,7 +102,9 @@ internal const val QUICK_CONTEXT = """
           && u.searchParams.get('gnmkdm') === 'N358105' && u.searchParams.get('doType') === 'query') exam = u.pathname;
     } catch (_) {}
   }
-  return {year: Number(match[1]), semester, exam};
+  const week=Number(document.getElementById('weekPicker')?.innerText.match(/[0-9]+/)?.[0]);
+  const monday=document.getElementById('timetableScroll')?.innerText.match(/周一\s*([0-9]{1,2})\/([0-9]{1,2})/);
+  return {year: Number(match[1]), semester, exam, week, month:Number(monday?.[1]),day:Number(monday?.[2])};
 })()
 """
 

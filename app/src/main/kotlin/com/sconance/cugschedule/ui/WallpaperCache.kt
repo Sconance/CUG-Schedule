@@ -44,6 +44,7 @@ internal object WallpaperCache {
                         android.graphics.Color.colorToHSV(thumb[i % 32, i / 32], hsv)
                         weights[(hsv[0] / 10).toInt() % 36] += hsv[1] * hsv[2]
                     }
+                    if(thumb!==source) thumb.recycle()
                     (weights.indices.maxBy { weights[it] } * 10f + 5f).also {
                         prefs.edit { putFloat(uri, it) }
                     }
@@ -52,7 +53,9 @@ internal object WallpaperCache {
                 val height = (source.height * sample / (1 + blur)).coerceAtLeast(1)
                 var result = source
                 while (result.width > width || result.height > height) {
-                    result = result.scale(maxOf(width, result.width / 2), maxOf(height, result.height / 2))
+                    val previous=result
+                    result = previous.scale(maxOf(width, previous.width / 2), maxOf(height, previous.height / 2))
+                    if(previous!==result) previous.recycle()
                 }
                 if (blur > 0) runCatching {
                     val tmp = File.createTempFile("wall-", ".tmp", context.cacheDir)

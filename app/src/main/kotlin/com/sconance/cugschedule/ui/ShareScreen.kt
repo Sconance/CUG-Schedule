@@ -30,7 +30,7 @@ import kotlinx.coroutines.*
 private val exportDispatcher = Dispatchers.IO.limitedParallelism(1)
 
 private data class ExportFile(val file: File, val count: Int, val exams: Int,
-                              val preview: androidx.compose.ui.graphics.ImageBitmap?)
+                              val preview: androidx.compose.ui.graphics.ImageBitmap?, val generate: () -> Unit)
 
 @Composable
 internal fun ShareScreen(table: Timetable, week: WeekSchedule, exams: List<Exam>?, examOnly:Boolean=false, close: () -> Unit) {
@@ -62,12 +62,20 @@ internal fun ShareScreen(table: Timetable, week: WeekSchedule, exams: List<Exam>
                     directory.listFiles()?.filter { it.lastModified() < System.currentTimeMillis()-86400000L }
                         ?.forEach { it.delete() }
                     val file = File(directory, UUID.randomUUID().toString() + "-" + name)
-                    if (image) file.outputStream().buffered().use { if(examOnly) examPoster(it,table.name,exams.orEmpty(),rooms) else writePoster(it, table.name, week, events, display) }
-                    else file.writeText(calendarText(table.id, table.name, events))
+                    val includeRooms=rooms
+                    fun render(stream:java.io.OutputStream, divisor:Int) {
+                        if(examOnly) examPoster(stream,table.name,exams.orEmpty(),includeRooms,divisor)
+                        else writePoster(stream,table.name,week,events,display,divisor)
+                    }
+                    val preview=if(image) {
+                        val bytes=java.io.ByteArrayOutputStream().also { render(it,3) }.toByteArray()
+                        BitmapFactory.decodeByteArray(bytes,0,bytes.size).asImageBitmap()
+                    } else null
                     ensureActive()
-                    val preview = if (image) BitmapFactory.decodeFile(file.path,
-                        BitmapFactory.Options().apply { inSampleSize = 4 }).asImageBitmap() else null
-                    ExportFile(file, events.size, events.count { it.lesson == null }, preview)
+                    ExportFile(file,events.size,events.count { it.lesson==null },preview) {
+                        if(preview!=null) file.outputStream().buffered().use { render(it,1) }
+                        else file.writeText(calendarText(table.id,table.name,events))
+                    }
                 }
             }
         }
@@ -93,8 +101,21 @@ internal fun ShareScreen(table: Timetable, week: WeekSchedule, exams: List<Exam>
     val ics = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/calendar"), ::copy)
     val output = result?.getOrNull()
     val enabled = !saving && output != null && (image || output.count > 0)
+    fun prepare(action:(ExportFile)->Unit) {
+        val item=output ?: return
+        if(saving) return
+        saving=true
+        scope.launch {
+            try {
+                withContext(exportDispatcher) { item.generate() }
+                action(item)
+            } catch(e:CancellationException) { throw e }
+            catch(_:Exception) { message="导出失败，请检查可用空间后重试" }
+            finally { saving=false }
+        }
+    }
     BackHandler { if (!saving) close() }
-    Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
         PageTitle(if(examOnly) "分享考试" else "分享课表", close, !saving)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(table.name, style = MaterialTheme.typography.titleMedium)
@@ -131,12 +152,15 @@ internal fun ShareScreen(table: Timetable, week: WeekSchedule, exams: List<Exam>
         if (message.isNotBlank()) Text(message)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton({
-                pending = output!!.file.name
+                prepare { item ->
+                pending = item.file.name
                 if (image) png.launch(name) else ics.launch(name)
+                }
             }, Modifier.weight(1f), enabled = enabled) { Text(if (saving) "保存中" else "保存到文件") }
             Button({
+                prepare { item ->
                 runCatching {
-                    val uri = FileProvider.getUriForFile(context, context.packageName + ".files", output!!.file, name)
+                    val uri = FileProvider.getUriForFile(context, context.packageName + ".files", item.file, name)
                     val intent = Intent(Intent.ACTION_SEND).apply {
                         type = mime
                         putExtra(Intent.EXTRA_STREAM, uri)
@@ -145,6 +169,7 @@ internal fun ShareScreen(table: Timetable, week: WeekSchedule, exams: List<Exam>
                     }
                     context.startActivity(Intent.createChooser(intent, if(examOnly) "分享考试" else "分享课表"))
                 }.onFailure { message = "无法打开分享菜单，请先保存到文件" }
+                }
             }, Modifier.weight(1f), enabled = enabled) { Text("系统分享") }
         }
     }

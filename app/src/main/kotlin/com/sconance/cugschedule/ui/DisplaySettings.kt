@@ -63,13 +63,14 @@ internal fun Wallpaper(uri: String, options: DisplayOptions, accent: (Float) -> 
 internal fun DisplaySettings(initial: DisplayOptions, week: WeekSchedule?,
                              close: () -> Unit, save: (DisplayOptions) -> Unit) {
     var draft by rememberSaveable { mutableStateOf(initial) }
+    var examPicker by remember { mutableStateOf(false) }
     var picker by remember { mutableStateOf(false) }
     val context = LocalContext.current
     var discard by remember { mutableStateOf(false) }
     val cancel = { if (draft != initial) discard = true else close() }
     var restore by remember { mutableStateOf(false) }
     if (restore) AlertDialog(onDismissRequest = { restore = false }, title = { Text("恢复默认显示设置？") },
-        text = { Text("保留单门课程配色") }, confirmButton = { TextButton({ draft = DisplayOptions(colors = draft.colors); restore = false }) { Text("恢复") } },
+        text = { Text("保留单门课程配色") }, confirmButton = { TextButton({ draft = DisplayOptions(colors = draft.colors,names=draft.names,rooms=draft.rooms); restore = false }) { Text("恢复") } },
         dismissButton = { TextButton({ restore = false }) { Text("取消") } })
     var advanced by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -131,6 +132,15 @@ internal fun DisplaySettings(initial: DisplayOptions, week: WeekSchedule?,
                 }
                 if (draft.room) Toggle("精简教室名称", draft.shortRooms) { draft = draft.copy(shortRooms = it) }
                 Toggle("显示关联考试", draft.showExams) { draft = draft.copy(showExams = it) }
+                if(draft.showExams) {
+                    Toggle("考试卡片显示座位号",draft.showSeat){draft=draft.copy(showSeat=it)}
+                    Toggle("显示考试方式",draft.examType){draft=draft.copy(examType=it)}
+                    Row {
+                        TextButton({examPicker=true}) { Text("考试颜色") }
+                        if(draft.examColor!=null) TextButton({draft=draft.copy(examColor=null)}) { Text("恢复默认色") }
+                    }
+                }
+                Toggle("显示每日安排数",draft.dailyCount){draft=draft.copy(dailyCount=it)}
                 Toggle("显示课表网格线", draft.gridLines) { draft = draft.copy(gridLines = it) }
                 Toggle("并排显示重叠课程与考试",draft.splitOverlap) { draft=draft.copy(splitOverlap=it) }
                 Toggle("显示周末", draft.weekends) { draft = draft.copy(weekends = it) }
@@ -184,6 +194,9 @@ internal fun DisplaySettings(initial: DisplayOptions, week: WeekSchedule?,
             }
         })
     ExitConfirmation(discard, { discard = false }, close)
+    if(examPicker) ColorChooser("考试颜色",draft.examColor ?: 0xFFB94A39.toInt(),{examPicker=false}) {
+        draft=draft.copy(examColor=it);examPicker=false
+    }
     if (picker) {
         ColorChooser("背景颜色", draft.background ?: 0xFFD5E3F4.toInt(), { picker = false }) { rgb ->
             draft = draft.copy(background = rgb, photo = null)

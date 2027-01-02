@@ -76,7 +76,7 @@ class WidgetSettings : ComponentActivity() {
                         runCatching { repo.loadWeek(it.term.id,it.term.displayWeek(now.toLocalDate())) }.getOrNull()
                     }
                 }
-                var page by remember(table,demo,style.days,kind) { mutableIntStateOf(0) }
+                var page by remember(table,demo,style.days,kind,now.toLocalDate()) { mutableIntStateOf(0) }
                 val preview by produceState<Pair<android.graphics.Bitmap,Int>?>(null,week,style,size,page,now,demo,books,night) {
                     kotlinx.coroutines.delay(145)
                     val current=week?.let { if(kind==WidgetKind.WEEK) it.forPage((it.week+page).coerceIn(it.term.browsingWeeks)) else it }
@@ -112,14 +112,26 @@ class WidgetSettings : ComponentActivity() {
                             Image(it.image.asImageBitmap(),null,Modifier.matchParentSize(),contentScale=androidx.compose.ui.layout.ContentScale.Crop)
                         }
                         preview?.let { (bitmap,pages) ->
-                            Box(Modifier.heightIn(max=maxHeight).widthIn(max=size.first.dp).aspectRatio(bitmap.width.toFloat()/bitmap.height)) {
+                            BoxWithConstraints(Modifier.heightIn(max=maxHeight).widthIn(max=size.first.dp).aspectRatio(bitmap.width.toFloat()/bitmap.height)) {
                                 Image(bitmap.asImageBitmap(),"预览",Modifier.fillMaxSize())
+                                val slot = maxWidth * (40f / size.first.coerceAtLeast(104))
                                 Row(Modifier.align(androidx.compose.ui.Alignment.TopEnd)) {
-                                    if(kind==WidgetKind.WEEK && size.first>=190) listOf(-1,1).forEach { n -> TextButton({page=(page+n).coerceIn(-5200,5200)},Modifier.size(36.dp),contentPadding=PaddingValues(0.dp)) { Text(if(n<0) "‹" else "›",color=androidx.compose.ui.graphics.Color(style.themed(night).ink)) } }
+                                    if (kind == WidgetKind.WEEK && week != null && size.first >= 190) {
+                                        val turns = if (size.first >= 240) listOf(0,-1,1) else listOf(-1,1)
+                                        turns.forEach { n ->
+                                            TextButton({
+                                                page = if (n == 0) 0 else (page+n).coerceIn(-5200,5200)
+                                            }, Modifier.size(slot,slot*.8f),contentPadding=PaddingValues(0.dp)) {
+                                                Text(when(n) { -1 -> "上周"; 1 -> "下周"; else -> "本周" },
+                                                    maxLines=1, fontSize=with(androidx.compose.ui.platform.LocalDensity.current) { (slot*.29f).toSp() },
+                                                    color=androidx.compose.ui.graphics.Color(style.themed(night).ink))
+                                            }
+                                        }
+                                    }
                                     if(pages>1) TextButton({page=(page+1)%pages},Modifier.size(44.dp,36.dp),contentPadding=PaddingValues(0.dp)) {
                                         Text("${page%pages+1}/$pages ›",color=androidx.compose.ui.graphics.Color(style.ink))
                                     }
-                                    Text("⋯",color=androidx.compose.ui.graphics.Color(style.ink),modifier=Modifier.padding(9.dp))
+                                    Text("⋯",color=androidx.compose.ui.graphics.Color(style.ink),modifier=Modifier.width(slot),textAlign=androidx.compose.ui.text.style.TextAlign.Center)
                                 }
                             }
                         }
@@ -167,6 +179,7 @@ class WidgetSettings : ComponentActivity() {
                         }
                         if(kind!=WidgetKind.EXAMS) {
                             if(kind!=WidgetKind.NEXT) Toggle("同时显示关联考试",style.mixed) { style=style.copy(mixed=it) }
+                            if(kind!=WidgetKind.NEXT && style.mixed) Toggle("显示考试座位号",style.mixedSeat) { style=style.copy(mixedSeat=it) }
                             FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                                 listOf("教室","时间","教师","校区").forEachIndexed { i,label ->
                                     val bit=1 shl i

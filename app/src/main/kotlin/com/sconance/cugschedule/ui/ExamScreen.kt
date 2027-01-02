@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 
 package com.sconance.cugschedule.ui
 
@@ -31,7 +31,7 @@ import com.sconance.cugschedule.data.*
 internal fun ExamScreen(active: Timetable?, tables: List<Timetable>, entries: List<ExamTable>,
                         loadWeek: suspend (String, Int) -> com.sconance.cugschedule.contract.WeekSchedule,
                         save: suspend (ExamTable) -> Unit, remove: (String) -> Unit, initialImport: Boolean = false, initialExam: Exam? = null, initialAdd: Boolean = false, preferredDate: java.time.LocalDate? = null,
-                        initialRows: List<Exam>? = null, onCourseImport: (CugSource) -> Unit = {}, close: () -> Unit) {
+                        initialRows: List<Exam>? = null, history:android.os.Bundle=remember { android.os.Bundle() }, onCourseImport: (CugSource) -> Unit = {}, close: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("exam-view", 0) }
     var weekly by remember { mutableStateOf(prefs.getBoolean("weekly", false)) }
@@ -59,6 +59,7 @@ internal fun ExamScreen(active: Timetable?, tables: List<Timetable>, entries: Li
         ?: available.firstOrNull { active?.id in it.targets }
     else available.find { it.id == selected } ?: available.find { active?.id in it.targets } ?: available.firstOrNull()
     var preview by remember { mutableStateOf(initialRows?.distinctSessions()) }
+    var refreshing by remember { mutableStateOf<String?>(null) }
     var browser by remember { mutableStateOf(initialImport && initialRows == null) }
     var editing by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
@@ -114,11 +115,13 @@ internal fun ExamScreen(active: Timetable?, tables: List<Timetable>, entries: Li
     if (detail.isNotEmpty()) ExamDetail(detail, ::endDetail,
         { original = it; restoreDetail = detail; detail = emptyList(); manual = true },
         { removing = it; restoreDetail = detail; detail = emptyList() })
+    var removed by remember(current?.id) { mutableStateOf<Pair<ExamTable,ExamTable>?>(null) }
+    LaunchedEffect(removed) { if(removed!=null) { kotlinx.coroutines.delay(7000); removed=null } }
     removing?.let { exam ->
         if (current != null) AlertDialog(onDismissRequest = { removing = null; detail = restoreDetail; restoreDetail = emptyList() },
             title = { Text("删除这场考试？") },
             text = { Text("「${exam.name}」\n${exam.time}\n将从「${current.name}」及其关联课表中移除，保留考试表和其他考试。") },
-            confirmButton = { TextButton({ persist(current.changeExam(exam, null)) { endDetail(); removing = null; restoreDetail = emptyList() } }) { Text("确认删除") } },
+            confirmButton = { TextButton({ val changed=current.changeExam(exam,null); persist(changed) { removed=current to changed; detail=emptyList(); removing = null; restoreDetail = emptyList() } }) { Text("确认删除") } },
             dismissButton = { TextButton({ removing = null; detail = restoreDetail; restoreDetail = emptyList() }) { Text("取消") } })
     }
     if (writing && removing != null) SaveShield()
@@ -129,26 +132,43 @@ internal fun ExamScreen(active: Timetable?, tables: List<Timetable>, entries: Li
     val clock by produceState(java.time.LocalDateTime.now()) {
         while(true) { value=java.time.LocalDateTime.now(); kotlinx.coroutines.delay(60000-System.currentTimeMillis()%60000) }
     }
-    val rows = preview ?: remember(current,category,query,clock) { current?.rows.orEmpty().visibleExams(clock,category,query) }
+    val ordered=remember(current?.rows) { current?.rows.orEmpty().chronological() }
+    val rows = preview ?: remember(ordered,category,query,clock.takeIf { category in 1..2 }) { ordered.visibleExams(clock,category,query,ordered=true) }
     if(sharing && current!=null) { ShareExams(current,rows) { sharing=false };return }
     if(initialExam==null && !initialAdd && preview==null) LaunchedEffect(current?.id) { if(current!=null && current.id!=selected) selected=current.id }
-    val back = { if (preview != null && !initialImport) preview = null else close() }
+    val back = { if (preview != null) { preview=null; browser=true } else close() }
     BackHandler { back() }
     if (browser) {
-        CugBrowser(onClose = { browser = false; if (initialImport) close() },
-            onExams = { preview = it.distinctSessions(); browser = false },
+        CugBrowser(refreshKind=refreshing?.let { QuickKind.EXAMS },history=history,onClose = { refreshing=null;history.clear(); browser = false; if (initialImport) close() },
+            onExams = { incoming ->
+                val rows=incoming.distinctSessions()
+                val book=entries.find { it.id==refreshing && !it.archived && it.rows.firstOrNull()?.term==rows.firstOrNull()?.term }
+                val diff=book?.compareExams(rows)
+                if(book!=null && diff!=null && diff.additions.isEmpty() && diff.updates.isEmpty() && diff.ambiguous.isEmpty()) {
+                    context.noteSync("exam/"+book.id,"没有变化")
+                    android.widget.Toast.makeText(context,"考试表已是最新",android.widget.Toast.LENGTH_SHORT).show()
+                    refreshing=null;history.clear()
+                } else preview=rows
+                browser=false
+            },
             onExtract = { browser = false; onCourseImport(it) })
         return
     }
     if (editing || preview != null) {
         val check = rememberConflictCheck()
-        ExamDestination(entries, tables.filterNot { it.archived }, active, if (preview == null) current else null, preview ?: current?.rows.orEmpty(), { if (preview != null) back() else editing = false }) { changed ->
+        val previewing=preview!=null
+        ExamDestination(refreshing,entries, tables.filterNot { it.archived }, active, if (preview == null) current else null, preview ?: current?.rows.orEmpty(), { if (preview != null) back() else editing = false }) { changed ->
             check.run({ batchExamConflicts(changed, entries, tables, loadWeek) }) {
                 persist(changed) {
                     selected = changed.id
                     editing = false
                     preview = null
-                    if (initialImport) close()
+                    if(previewing) {
+                        val before=entries.find { it.id==changed.id }?.rows.orEmpty()
+                        val removedCount=before.count { it !in changed.rows }
+                        context.noteSync("exam/"+changed.id,"新增 "+(changed.rows.size-before.size)+" 场 · 更新 "+removedCount+" 场")
+                    }
+                    refreshing=null;history.clear(); category=0; query=""; filters=false
                 }
             }
         }
@@ -174,9 +194,11 @@ internal fun ExamScreen(active: Timetable?, tables: List<Timetable>, entries: Li
                             Text("考试表", fontSize = 21.sp, fontWeight = FontWeight.Bold, lineHeight = 26.sp)
                             Box {
                                 Text((current?.name ?: if(entries.isEmpty()) "暂无考试表" else "历史考试表") + " ▾",
-                                    Modifier.clickable { tableMenu = true }, fontSize = 12.sp,
+                                    Modifier.fillMaxWidth().clickable { tableMenu = true }, fontSize = 12.sp,
                                     color = scheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                DropdownMenu(tableMenu, { tableMenu = false }) {
+                                if(tableMenu) ModalBottomSheet(onDismissRequest={tableMenu=false}) {
+                                    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+                                    Text("切换考试表",style=MaterialTheme.typography.titleLarge)
                                     available.forEach { entry ->
                                         DropdownMenuItem({ Text((if (entry.id == current?.id) "✓ " else "") + entry.name) },
                                             { selected = entry.id; tableMenu = false })
@@ -186,7 +208,9 @@ internal fun ExamScreen(active: Timetable?, tables: List<Timetable>, entries: Li
                                             tableMenu=false;persist(book.copy(archived=false)) { selected=book.id }
                                         })
                                     }
-                                    if (entries.isEmpty()) DropdownMenuItem({ Text("暂无考试表") }, {}, enabled = false)
+                                    if (entries.isEmpty()) Text("暂无考试表")
+                                    current?.let { book -> SyncRow("exam/"+book.id,"刷新当前考试表") { history.clear();refreshing=book.id;tableMenu=false;browser=true } }
+                                    }
                                 }
                             }
                         }
@@ -207,7 +231,7 @@ internal fun ExamScreen(active: Timetable?, tables: List<Timetable>, entries: Li
                         }
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp)
+                if(current?.rows?.isNotEmpty()==true) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp)
                     .background(scheme.surfaceVariant.copy(alpha = .7f), MaterialTheme.shapes.large).padding(3.dp)) {
                     listOf(true, false).forEach { view ->
                         val chosen = weekly == view
@@ -226,14 +250,14 @@ internal fun ExamScreen(active: Timetable?, tables: List<Timetable>, entries: Li
                         listOf("全部","待考","已结束","待定").forEachIndexed { i,label->
                             FilterChip(category==i,{category=i},{Text(label)})
                         }
-                        TextButton({filters=!filters;if(!filters)query=""}){Text(if(filters) "收起" else "搜索")}
+                        TextButton({filters=!filters;if(!filters)query=""},contentPadding=PaddingValues(horizontal=6.dp)){Text(if(filters) "收起" else "搜索")}
                     }
                     if(filters) OutlinedTextField(query,{query=it},Modifier.fillMaxWidth().padding(horizontal=10.dp),singleLine=true,
                         label={Text("课程、代码、考场")})
                 }
-                if (!weekly) Row(Modifier.fillMaxWidth().heightIn(min = 30.dp).padding(horizontal = 5.dp),
+                if (!weekly && current?.rows?.isNotEmpty()==true) Row(Modifier.fillMaxWidth().heightIn(min = 30.dp).padding(horizontal = 5.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text("${rows.size} 场 · ${visibleColumns.size} 列" +
+                    Text("${rows.size} 场" +
                         if (linked.isNotEmpty()) " · ${linked.size} 张关联课表" else "",
                         Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
                     TextButton({ filter = true }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
@@ -253,6 +277,13 @@ internal fun ExamScreen(active: Timetable?, tables: List<Timetable>, entries: Li
                         }
                         else -> key(current?.id) { ExamRows(rows, visibleColumns,clock) { detail = it } }
                     }
+                    removed?.let { (before,after) ->
+                        if(current==after) Snackbar(Modifier.align(Alignment.BottomCenter).padding(12.dp),action={
+                            TextButton({ persist(before) { removed=null } },enabled=!writing) {
+                                Text("撤销",color=scheme.inversePrimary)
+                            }
+                        }) { Text("已删除考试") }
+                    }
                 }
             }
         }
@@ -262,13 +293,13 @@ internal fun ExamScreen(active: Timetable?, tables: List<Timetable>, entries: Li
 }
 
 @Composable
-internal fun ExamDestination(entries: List<ExamTable>, tables: List<Timetable>, active: Timetable?,
+internal fun ExamDestination(preferred:String?,entries: List<ExamTable>, tables: List<Timetable>, active: Timetable?,
                             original: ExamTable?, rows: List<Exam>, close: () -> Unit,
                             finish: (ExamTable) -> Unit) {
     val eligible = remember(entries, rows) {
         entries.filterNot { it.archived }.filter { it.rows.isEmpty() || it.rows.first().term == rows.firstOrNull()?.term }
     }
-    var target by remember { mutableStateOf(original) }
+    var target by remember { mutableStateOf(original ?: eligible.find { it.id==preferred }) }
     var creating by remember { mutableStateOf(false) }
     val plan = remember(target, rows) { if (original == null) target?.compareExams(rows) else null }
     var selected by remember(target) { mutableStateOf(emptySet<Exam>()) }

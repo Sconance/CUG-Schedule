@@ -29,10 +29,10 @@ import kotlin.coroutines.resume
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 internal fun CugBrowser(onClose: () -> Unit, onExams: (List<Exam>) -> Unit,
-                        onExtract: (CugSource) -> Unit) {
+                        refreshKind: QuickKind?=null, history: android.os.Bundle = remember { android.os.Bundle() }, onExtract: (CugSource) -> Unit) {
     val prefs = LocalContext.current.getSharedPreferences("portal-tips", 0)
     var hide by remember { mutableStateOf(prefs.getBoolean("hideImportGuide", false)) }
-    var guide by remember { mutableStateOf(!hide) }
+    var guide by remember { mutableStateOf(!hide && history.isEmpty && refreshKind==null) }
     fun dismissGuide() {
         prefs.edit { putBoolean("hideImportGuide", hide) }
         guide = false
@@ -58,15 +58,46 @@ internal fun CugBrowser(onClose: () -> Unit, onExams: (List<Exam>) -> Unit,
     var quick by remember { mutableStateOf<QuickKind?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableIntStateOf(0) }
-    var desktop by remember { mutableStateOf(true) }
+    var desktop by remember { mutableStateOf(false) }
+    var reloadId by remember { mutableIntStateOf(0) }
+    var navigation by remember { mutableIntStateOf(0) }
+    var crashed by remember { mutableStateOf(false) }
+    var fallbackUsed by remember { mutableStateOf(false) }
+    var auto by remember { mutableStateOf(refreshKind) }
+    var blank by remember { mutableStateOf(false) }
     var reading by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var layout by remember { mutableStateOf(PageLayout.AUTO) }
+    var retryKind by remember { mutableStateOf<QuickKind?>(null) }
+    var retryCurrent by remember { mutableStateOf(false) }
+    fun preserve() {
+        history.clear()
+        web?.saveState(history)
+    }
+    fun courses(source:CugSource) { preserve(); onExtract(source) }
+    fun exams(rows:List<Exam>) { preserve(); onExams(rows) }
+    LaunchedEffect(web,navigation) {
+        val view=web ?: return@LaunchedEffect
+        blank=false
+        repeat(30) { n ->
+            delay(700)
+            if(web!==view || error!=null || quick!=null) return@LaunchedEffect
+            if(n>=5 && progress==100 && schoolHost(view.url)!=null) {
+                val ready=withTimeoutOrNull(1500) {
+                    view.quickEval("""(()=>{const b=document.body;return !!b && (b.innerText.trim().length>0 || Array.from(b.querySelectorAll('input,iframe,canvas,video,img')).some(e=>e.offsetWidth>25 && e.offsetHeight>12))})()""")
+                }
+                if(ready=="true") { blank=false;return@LaunchedEffect }
+                if(n>=8) blank=true
+            }
+        }
+        if(web===view && error==null && progress<100) error="加载超时，请检查网络或返回门户"
+    }
     fun importPage() {
         val view = web ?: return
         if (schoolHost(view.url) != "jwgl.cug.edu.cn") return
         if (reading || quick != null) return
         error = null
+        retryKind=null; retryCurrent=true
         reading = true
         val url = view.url
         view.evaluateJavascript(currentPageScript) { json ->
@@ -76,8 +107,8 @@ internal fun CugBrowser(onClose: () -> Unit, onExams: (List<Exam>) -> Unit,
                 when {
                     json.isNullOrBlank() || json == "null" -> error = "请先查询个人课表（表格视图）或考试信息"
                     json.length > MAX_BYTES -> error = "页面数据过大"
-                    JSONObject(json).has("pages") -> onExams(parseExams(json))
-                    else -> onExtract(CugSource(json))
+                    JSONObject(json).has("pages") -> exams(parseExams(json))
+                    else -> courses(CugSource(json))
                 }
             } catch (e: ImportError) {
                 error = e.message
@@ -100,14 +131,16 @@ internal fun CugBrowser(onClose: () -> Unit, onExams: (List<Exam>) -> Unit,
         try {
             if (!academicPage(view.url)) throw ImportError("请先从信息门户进入教务管理")
             // Always start with the portal's default term, even after browsing another week.
+            val useLoaded=refreshKind!=null && view.url==QUICK_PAGE && view.progress==100
             val previousPage = view.quickEval("performance.timeOrigin")
-            view.loadUrl(QUICK_PAGE)
+            if(!useLoaded) view.loadUrl(QUICK_PAGE)
             val page = withTimeoutOrNull(20000L) {
                 var context: JSONObject? = null
                 while (context == null) {
                     if (web !== view) throw CancellationException()
+                    if(error!=null) throw ImportError(error.orEmpty())
                     if (view.url.orEmpty().startsWith(QUICK_PAGE) &&
-                        view.quickEval("performance.timeOrigin") != previousPage) {
+                        (useLoaded || view.quickEval("performance.timeOrigin") != previousPage)) {
                         val raw = view.quickEval(QUICK_CONTEXT)
                         val item = runCatching { JSONObject(raw) }.getOrNull()
                         if (item != null && item.optInt("year") in 2000..2100 &&
@@ -140,14 +173,23 @@ internal fun CugBrowser(onClose: () -> Unit, onExams: (List<Exam>) -> Unit,
                 data
             } ?: throw ImportError("教务查询超时，请重试或使用原导入方式")
             if (web !== view) throw CancellationException()
-            if (kind == QuickKind.COURSES) onExtract(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                quickCourseSource(result, year, semester)
-            }) else onExams.invoke(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            if (kind == QuickKind.COURSES) courses(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val start=runCatching {
+                    val number=page.getInt("week")
+                    require(number in 1..32)
+                    val month=page.getInt("month")
+                    val monday=java.time.LocalDate.of(if(semester==1 && month>=8) year else year+1,month,page.getInt("day"))
+                    require(monday.dayOfWeek==java.time.DayOfWeek.MONDAY)
+                    monday.minusWeeks(number-1L).takeIf { if(semester==1) it.year==year && it.monthValue in 8..10 else it.year==year+1 && it.monthValue in 1..4 }
+                }.getOrNull()
+                quickCourseSource(result, year, semester,start)
+            }) else exams(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 quickExams(result, year, semester)
             })
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            retryKind=kind; retryCurrent=false
             error = if (e is ImportError) e.message else "教务查询失败，请使用原导入方式"
         } finally {
             if (web === view && schoolHost(view.url) == "jwgl.cug.edu.cn") {
@@ -157,7 +199,7 @@ internal fun CugBrowser(onClose: () -> Unit, onExams: (List<Exam>) -> Unit,
             quick = null
         }
     }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+    Column(Modifier.fillMaxSize().slidePage(3).safeDrawingPadding().imePadding()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             BackDisc(back)
             Text(host, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
@@ -170,6 +212,7 @@ internal fun CugBrowser(onClose: () -> Unit, onExams: (List<Exam>) -> Unit,
                         Text(if (desktop) "用手机站重新打开门户" else "用电脑站重新打开门户")
                     }, onClick = {
                         menu = false
+                        history.clear()
                         desktop = !desktop
                         layout = if (desktop) PageLayout.AUTO else PageLayout.PHONE
                     })
@@ -202,7 +245,7 @@ internal fun CugBrowser(onClose: () -> Unit, onExams: (List<Exam>) -> Unit,
         }
         if (progress < 100) LinearProgressIndicator(progress = { progress / 100f },
             modifier = Modifier.fillMaxWidth())
-        key(desktop) {
+        if(crashed) Spacer(Modifier.weight(1f)) else key(desktop,reloadId) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
@@ -222,14 +265,49 @@ internal fun CugBrowser(onClose: () -> Unit, onExams: (List<Exam>) -> Unit,
                                 builtInZoomControls = true
                                 displayZoomControls = false
                                 textZoom = 100
-                                setSupportMultipleWindows(false)
+                                setSupportMultipleWindows(true)
                             }
-                            addOnLayoutChangeListener { v, l, _, r, _, oldL, _, oldR, _ ->
-                                if (oldR > oldL && r - l != oldR - oldL) v.post {
+                            addOnLayoutChangeListener { v, l, t, r, b, oldL, oldT, oldR, oldB ->
+                                if (oldR > oldL && (r - l != oldR - oldL || b-t>oldB-oldT+120)) v.post {
                                     if (web === v && progress == 100) web?.fitPage(layout)
                                 }
                             }
                             webChromeClient = object : WebChromeClient() {
+                                override fun onCreateWindow(view:WebView,dialog:Boolean,userGesture:Boolean,result:android.os.Message):Boolean {
+                                    if(web!==view || schoolHost(view.url)==null) return false
+                                    val transport=result.obj as? WebView.WebViewTransport ?: return false
+                                    val popup=WebView(view.context)
+                                    popup.settings.allowFileAccess=false
+                                    popup.settings.allowContentAccess=false
+                                    var disposed=false
+                                    fun disposePopup() {
+                                        if(disposed) return
+                                        disposed=true
+                                        android.os.Handler(android.os.Looper.getMainLooper()).post { popup.destroy() }
+                                    }
+                                    popup.webViewClient=object:WebViewClient() {
+                                        override fun shouldOverrideUrlLoading(child:WebView,request:WebResourceRequest):Boolean {
+                                            if(!request.isForMainFrame || disposed) return true
+                                            val raw=request.url.toString()
+                                            if(raw=="about:blank") return false
+                                            val safe=if(schoolHost(raw)!=null) raw else upgradeSchoolLink(raw)
+                                            if(web===view) {
+                                                if(safe!=null && (userGesture || schoolHost(safe)=="jwgl.cug.edu.cn") && request.method=="GET") view.loadUrl(safe)
+                                                else error="无法打开此窗口，请从信息门户重新进入"
+                                            }
+                                            disposePopup()
+                                            return true
+                                        }
+                                        override fun onRenderProcessGone(child:WebView,detail:RenderProcessGoneDetail):Boolean {
+                                            disposePopup()
+                                            return true
+                                        }
+                                    }
+                                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({disposePopup()},10000)
+                                    transport.webView=popup
+                                    result.sendToTarget()
+                                    return true
+                                }
                                 override fun onProgressChanged(view: WebView, value: Int) {
                                     if (web === view) progress = value
                                 }
@@ -255,6 +333,8 @@ internal fun CugBrowser(onClose: () -> Unit, onExams: (List<Exam>) -> Unit,
                                     return true
                                 }
                                 override fun onPageStarted(view: WebView, url: String, icon: android.graphics.Bitmap?) {
+                                    if(web!==view)return
+                                    navigation++;blank=false;retryKind=null;retryCurrent=false
                                     error = null
                                     academicReady = false
                                     host = schoolHost(url).orEmpty()
@@ -264,19 +344,47 @@ internal fun CugBrowser(onClose: () -> Unit, onExams: (List<Exam>) -> Unit,
                                     if (web !== view || error != null || view.url != url) return
                                     host = schoolHost(url).orEmpty()
                                     academicReady = academicPage(url)
+                                    if(academicReady) {
+                                        if(!prefs.getBoolean("enteredSchool",false)) prefs.edit { putBoolean("enteredSchool",true) }
+                                        if(quick==null) auto?.let { auto=null; quick=it }
+                                    } else if(!fallbackUsed && auto!=null && !url.startsWith(CUG_PORTAL) && schoolHost(url)=="jwgl.cug.edu.cn") {
+                                        fallbackUsed=true
+                                        prefs.edit { remove("enteredSchool") }
+                                        view.loadUrl(CUG_PORTAL)
+                                    }
                                     if (host.isNotEmpty()) {
                                         upgrades = 0
                                         view.fitPage(layout)
                                     }
                                 }
+                                override fun onRenderProcessGone(view: WebView, detail:RenderProcessGoneDetail):Boolean {
+                                    if(web===view) {
+                                        web=null;quick=null;auto=null;history.clear();crashed=true
+                                        error="网页进程已退出，请重新加载"
+                                    }
+                                    return true
+                                }
+                                override fun onReceivedHttpError(view:WebView,request:WebResourceRequest,response:WebResourceResponse) {
+                                    if(web===view && request.isForMainFrame) {
+                                        if(auto!=null && !fallbackUsed && response.statusCode in listOf(401,403)) {
+                                            fallbackUsed=true;view.loadUrl(CUG_PORTAL);return
+                                        }
+                                        error=when(response.statusCode) {
+                                            401,403 -> "请返回门户重新登录"
+                                            else -> "页面加载失败 HTTP "+response.statusCode
+                                        }
+                                    }
+                                }
                                 override fun onReceivedError(view: WebView, request: WebResourceRequest, e: WebResourceError) {
-                                    if (request.isForMainFrame) error = "连接失败（${e.errorCode}），请检查网络或返回信息门户"
+                                    if (web===view && request.isForMainFrame) { retryKind=null; retryCurrent=false; error = "连接失败（${e.errorCode}），请检查网络或返回信息门户" }
                                 }
                             }
-                            loadUrl(CUG_PORTAL)
+                            if(history.isEmpty || runCatching { restoreState(history) }.getOrNull()==null) {
+                                loadUrl(if(auto!=null && prefs.getBoolean("enteredSchool",false)) QUICK_PAGE else CUG_PORTAL)
+                            }
                         }
                     },
-                    onRelease = { if (web === it) web = null; it.stopLoading(); it.destroy() }
+                    onRelease = { if (web === it) { web = null; it.stopLoading() }; it.destroy() }
                 )
             }
         }
@@ -286,10 +394,27 @@ internal fun CugBrowser(onClose: () -> Unit, onExams: (List<Exam>) -> Unit,
                 text = { LinearProgressIndicator(Modifier.fillMaxWidth()) },
                 confirmButton = { TextButton({ quick = null }) { Text("取消") } })
         }
+        if(blank && error==null) {
+            Text("页面可能未完整加载",Modifier.padding(horizontal=12.dp))
+            Row {
+                TextButton({blank=false;web?.fitPage(layout);navigation++}) { Text("重新适配") }
+                TextButton({web?.reload()}) { Text("刷新") }
+                TextButton({web?.loadUrl(CUG_PORTAL)}) { Text("返回门户") }
+            }
+        }
         error?.let { message ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 12.dp)) {
                 Text(message, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = { web?.reload() }) { Text("重试") }
+                if(!crashed) TextButton({history.clear();web?.loadUrl(CUG_PORTAL)}) { Text("门户") }
+                TextButton(onClick = {
+                    error=null
+                    when {
+                        web==null -> { crashed=false;reloadId++ }
+                        retryKind!=null -> quick=retryKind
+                        retryCurrent && academicReady -> importPage()
+                        else -> web?.reload()
+                    }
+                }) { Text("重试") }
             }
         }
         ImportBar(academicReady && progress == 100 && quick == null && !reading,

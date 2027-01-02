@@ -31,36 +31,43 @@ private val appType = Typography(
     labelLarge = type(14, 20, FontWeight.SemiBold), labelMedium = type(13, 18, FontWeight.Medium)
 )
 
-private val Light = lightColorScheme(primary = Color(0xFF2457A5), onPrimary = Color.White,
+private val Light = lightColorScheme(primary = Color(0xFF1665E8), onPrimary = Color.White,
     primaryContainer = Color(0xFFDDE9FF), onPrimaryContainer = Color(0xFF153A75),
     secondary = Color(0xFF456D7E), secondaryContainer = Color(0xFFE4EFF3),
-    onSecondaryContainer = Color(0xFF244654), background = Color(0xFFF4F7FC),
-    onBackground = Color(0xFF192B41), surface = Color(0xFFFCFDFF), onSurface = Color(0xFF192B41),
+    onSecondaryContainer = Color(0xFF244654), background = Color(0xFFF5F6FA),
+    onBackground = Color(0xFF192B41), surface = Color(0xFFFFFFFF), onSurface = Color(0xFF192B41),
     surfaceVariant = Color(0xFFE5EAF2), onSurfaceVariant = Color(0xFF536478),
     outline = Color(0xFF8191A7), outlineVariant = Color(0xFFD5DEEA))
-private val Dark = darkColorScheme(primary = Color(0xFFA9C8FF), onPrimary = Color(0xFF15325A),
-    primaryContainer = Color(0xFF274A77), onPrimaryContainer = Color(0xFFDCE9FF),
-    secondary = Color(0xFFA5CDD9), secondaryContainer = Color(0xFF294650),
-    onSecondaryContainer = Color(0xFFD5EAF1), background = Color(0xFF101C2C),
-    onBackground = Color(0xFFE2EBF7), surface = Color(0xFF172536), onSurface = Color(0xFFE2EBF7),
-    surfaceVariant = Color(0xFF263747), onSurfaceVariant = Color(0xFFB5C4D8),
-    outline = Color(0xFF8B9DB1), outlineVariant = Color(0xFF34475C))
+private val Dark = darkColorScheme(primary = Color(0xFFC4BCFF), onPrimary = Color(0xFF242043),
+    primaryContainer = Color(0xFF37335D), onPrimaryContainer = Color(0xFFDCE9FF),
+    secondary = Color(0xFFC5BFF9), secondaryContainer = Color(0xFF373550),
+    onSecondaryContainer = Color(0xFFD5EAF1), background = Color(0xFF101018),
+    onBackground = Color(0xFFE2EBF7), surface = Color(0xFF1B1B29), onSurface = Color(0xFFE2EBF7),
+    surfaceVariant = Color(0xFF292939), onSurfaceVariant = Color(0xFFB5C4D8),
+    outline = Color(0xFF8B9DB1), outlineVariant = Color(0xFF39394B))
 @Composable
 internal fun CugTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("appearance", 0) }
     var mode by remember(prefs) { mutableStateOf(prefs.themeMode()) }
+    var jade by remember(prefs) { mutableStateOf(prefs.getBoolean("jade",false)) }
     var glass by remember(prefs) { mutableStateOf(prefs.getBoolean("glass", false)) }
     DisposableEffect(prefs) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { p, _ ->
             mode = p.themeMode()
+            jade = p.getBoolean("jade",false)
             glass = p.getBoolean("glass", false)
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     val dark = mode == ThemeMode.DARK || (mode == ThemeMode.SYSTEM && isSystemInDarkTheme())
-    val scheme = if (dark) Dark else if (glass) Light.copy(primary = Color(0xFF1856DD),
+    val scheme = if (dark) Dark.copy(surfaceContainer=Color(0xFF20202E), surfaceContainerHigh=Color(0xFF282838), surfaceContainerLow=Color(0xFF181824)) else if(glass && jade) Light.copy(
+        primary=Color(0xFF08734F), onSurface=Color(0xFF10362A), onBackground=Color(0xFF10362A),
+        background=Color(0xFFF3F8F1), surface=Color(0xFFFAFFF9), primaryContainer=Color(0xFFBEEBD6),
+        onPrimaryContainer=Color(0xFF003722), secondaryContainer=Color(0xFFD8EDE1),
+        onSecondaryContainer=Color(0xFF194935),surfaceVariant=Color(0xFFDFECE4),onSurfaceVariant=Color(0xFF416153))
+    else if (glass) Light.copy(primary = Color(0xFF1856DD),
         onSurface = Color(0xFF101F3B), primaryContainer = Color(0xFFCEE4FF)) else Light
     SideEffect {
         (context as? ComponentActivity)?.window?.let { window ->
@@ -72,7 +79,7 @@ internal fun CugTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = scheme, typography = appType, shapes = Shapes(extraSmall = RoundedCornerShape(8.dp),
         small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(18.dp),
         large = RoundedCornerShape(24.dp), extraLarge = RoundedCornerShape(28.dp))) {
-        CompositionLocalProvider(LocalGlass provides glass) {
+        CompositionLocalProvider(LocalGlass provides glass, LocalJade provides (glass && jade)) {
             Surface(Modifier.fillMaxSize(), color = scheme.background, content = content)
         }
     }

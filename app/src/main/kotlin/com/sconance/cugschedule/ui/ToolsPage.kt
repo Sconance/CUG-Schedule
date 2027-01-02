@@ -69,17 +69,32 @@ internal fun CourseReminder(table:String,course:String) {
 @Composable
 internal fun ToolsPage(section:String,catalog:TimetableCatalog,active:String?,exit:()->Unit) {
     val c=LocalContext.current
-    var page by rememberSaveable { mutableStateOf("") }
-    fun back() { if(page.isEmpty()) exit() else page="" }
+    val startPage = when(section) { "课程提醒" -> CLASS; "考试提醒" -> EXAM; else -> "" }
+    var page by rememberSaveable(section) { mutableStateOf(startPage) }
+    val rootScroll = rememberScrollState()
+    val channelScroll = channels.keys.associateWith { key(it) { rememberScrollState() } }
+    var permissionParent by rememberSaveable(section) { mutableStateOf(startPage) }
+    fun permissions() {
+        permissionParent = page
+        page = "权限与后台运行"
+    }
+    fun back() {
+        when (page) {
+            startPage -> exit()
+            "权限与后台运行" -> page = permissionParent
+            else -> page = startPage
+        }
+    }
     BackHandler { back() }
     var r by remember { mutableStateOf(c.rules()) }
     var refresh by remember { mutableIntStateOf(0) }
     val stats=section=="学期统计"
     val data by produceState<Agenda?>(null,r["tables"],r["books"],active,section) {
-        if(stats || section=="通知与提醒") value=withContext(Dispatchers.IO) { runCatching { c.agenda(r,active.takeIf { stats },if(stats) null else LocalDate.now(),15) }.getOrNull() }
+        if(stats || (section=="通知与提醒" || startPage.isNotEmpty())) value=withContext(Dispatchers.IO) { runCatching { c.agenda(r,active.takeIf { stats },if(stats) null else LocalDate.now(),15) }.getOrNull() }
     }
+    val textChanged=remember { java.util.concurrent.atomic.AtomicBoolean() }
     DisposableEffect(Unit) {
-        onDispose { if(section=="通知与提醒") c.scheduleNotices() }
+        onDispose { if(textChanged.get()) c.scheduleNotices() }
     }
     var exactHint by rememberSaveable { mutableStateOf(false) }
     fun guide() {
@@ -109,7 +124,7 @@ internal fun ToolsPage(section:String,catalog:TimetableCatalog,active:String?,ex
     fun save(k:String,v:String) {
         c.noticePrefs().edit { putString(k,v) }
         r=c.rules()
-        if(!k.endsWith(".title") && !k.endsWith(".body") && !k.startsWith("phrase")) c.scheduleNotices()
+        if(k.endsWith(".title") || k.endsWith(".body") || k.startsWith("phrase")) textChanged.set(true) else c.scheduleNotices()
         if(k in channels && v=="1" && Build.VERSION.SDK_INT>=33 && !c.channelsReady().areNotificationsEnabled())
             permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         else if(k in channels && v=="1") guide()
@@ -117,7 +132,17 @@ internal fun ToolsPage(section:String,catalog:TimetableCatalog,active:String?,ex
     @Composable fun flag(k:String,label:String) = Toggle(label,r.on(k)) { save(k,if(it) "1" else "0") }
     val now by produceState(LocalDateTime.now(),refresh) { while(true) { value=LocalDateTime.now();delay(30000) } }
     key(page) {
-        Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+        val depth = when {
+            page == startPage -> 2
+            page == "权限与后台运行" && permissionParent != startPage -> 4
+            else -> 3
+        }
+        val scroll = when {
+            page == startPage -> rootScroll
+            page in channels -> channelScroll.getValue(page)
+            else -> rememberScrollState()
+        }
+        Column(Modifier.fillMaxSize().slidePage(depth).safeDrawingPadding().imePadding().verticalScroll(scroll).padding(16.dp),
             verticalArrangement=Arrangement.spacedBy(9.dp)) {
             PageTitle(channels[page] ?: page.ifBlank { section },::back)
             when {
@@ -163,17 +188,13 @@ internal fun ToolsPage(section:String,catalog:TimetableCatalog,active:String?,ex
                         !c.precise() -> "已开启，可能延迟"
                         else -> "已开启"
                     }
-                    channels.forEach { (id,name) -> HubRow(name,status(id),{page=id},mark=Mark.Calendar) }
-                    var expanded by remember { mutableStateOf(false) }
-                    TextButton({ expanded = !expanded }) {
-                        Text(if (expanded) "收起更多设置" else if (r.paused(now.toLocalDate())) "提醒已暂停 · 管理" else "更多设置")
-                    }
-                    if (expanded) {
+                    channels.filterKeys { it!=CLASS && it!=EXAM }.forEach { (id,name) -> HubRow(name,status(id),{page=id},mark=Mark.Calendar) }
+                    Column {
                         HubRow("暂停提醒",if(r["pauseEnd"]>=now.toLocalDate().toString()) r["pauseStart"]+" 至 "+r["pauseEnd"] else "不暂停",{page="暂停提醒"})
                         HubRow("提醒来源","课表与考试表",{page="提醒来源"})
                         HubRow("未来七天","查看提醒计划",{page="未来七天"})
                     }
-                    HubRow("权限与后台运行","",{page="权限与后台运行"})
+                    HubRow("权限与后台运行","",{ permissions() })
                 }
                 page=="暂停提醒" -> {
                     val day=now.toLocalDate()
@@ -217,11 +238,28 @@ internal fun ToolsPage(section:String,catalog:TimetableCatalog,active:String?,ex
                 }
                 page=="未来七天" -> {
                     val history=c.getSharedPreferences("notice-history",0)
-                    var revision by remember { mutableIntStateOf(0) }
-                    val records=remember(revision,now) { history.all }
+                    val records by produceState<Map<String,*>>(emptyMap<String,Any>(),history) {
+                        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs, _ ->
+                            value = prefs.all
+                        }
+                        history.registerOnSharedPreferenceChangeListener(listener)
+                        value = history.all
+                        awaitDispose { history.unregisterOnSharedPreferenceChangeListener(listener) }
+                    }
+                    val diagnostics = remember(c) { c.diagnostics() }
+                    val deliveries by produceState<String?>(null,diagnostics) {
+                        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+                            if (key == null || key == "deliveries") value = prefs.getString("deliveries",null)
+                        }
+                        diagnostics.registerOnSharedPreferenceChangeListener(listener)
+                        value = diagnostics.getString("deliveries",null)
+                        awaitDispose { diagnostics.unregisterOnSharedPreferenceChangeListener(listener) }
+                    }
                     val items=data?.items.orEmpty()
-                    val list=remember(data,r,now,records) {
-                        items.planned(r,records).filter { it.at in now..now.plusDays(7) }
+                    val zone = java.time.ZoneId.systemDefault()
+                    val planned = remember(items,r,records,zone) { items.planned(r,records,zone) }
+                    val list=remember(planned,now) {
+                        planned.filter { it.at in now..now.plusDays(7) }
                     }
                     items.distinctBy { it.id }.filter { it.start in now..now.plusDays(7) }.forEach { e ->
                         val skipped="skip/"+e.id
@@ -229,7 +267,7 @@ internal fun ToolsPage(section:String,catalog:TimetableCatalog,active:String?,ex
                         if(skipped in records || (records[later] as? Long ?: 0)>now.millis()) {
                             HubRow(e.name,if(skipped in records) "已忽略 · 点击恢复" else "已延后 · 点击取消延后",{
                                 history.edit { remove(skipped);remove(later) }
-                                revision++;c.scheduleNotices()
+                                c.scheduleNotices()
                             })
                         }
                     }
@@ -240,7 +278,7 @@ internal fun ToolsPage(section:String,catalog:TimetableCatalog,active:String?,ex
                     list.forEach { Text("${it.at.toLocalDate()}  ${it.at.toLocalTime()}   ${it.event.name}") }
                     if(r.on(DIGEST)) Text("明日概览 · 每天 "+r["at"])
                     FormSection("最近发送")
-                    Text(c.diagnostics().getString("deliveries",null) ?: "暂无课程或考试提醒")
+                    Text(deliveries ?: "暂无课程或考试提醒")
                 }
                 else -> {
                     val name=channels.getValue(page)
@@ -253,7 +291,7 @@ internal fun ToolsPage(section:String,catalog:TimetableCatalog,active:String?,ex
                                 !m.areNotificationsEnabled() -> "未授权发送通知"
                                 ch.importance==0 -> "系统已关闭该渠道"
                                 else -> "未授权精确闹钟，可能延迟"
-                            },"检查权限",{page="权限与后台运行"})
+                            },"检查权限",{ permissions() })
                         }
                         HubRow("系统通知设置",if(ch.importance==0) "已关闭" else "声音${if(ch.sound==null) "关" else "开"} · 振动${if(ch.shouldVibrate()) "开" else "关"}",{
                             launch(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,c.packageName)

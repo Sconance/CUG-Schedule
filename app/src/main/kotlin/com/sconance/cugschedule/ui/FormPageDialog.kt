@@ -9,13 +9,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
-import com.sconance.cugschedule.R
+
+internal val LocalFormClose = staticCompositionLocalOf<() -> Unit> { {} }
 
 /** Use a full-width page for long or interactive forms, leaving short confirmations as dialogs. */
 @Composable
@@ -26,7 +29,8 @@ internal fun FormPageDialog(
     confirmButton: @Composable () -> Unit,
     dismissButton: @Composable () -> Unit = {},
     fullPage: Boolean = true,
-    sheet: Boolean = false
+    sheet: Boolean = false,
+    animateClose: Boolean = false
 ) {
     if (sheet) {
         ModalBottomSheet(onDismissRequest = onDismissRequest,
@@ -50,7 +54,27 @@ internal fun FormPageDialog(
             confirmButton = confirmButton, dismissButton = dismissButton)
         return
     }
-    Dialog(onDismissRequest = onDismissRequest,
+    val returning = LocalReturningForm.current
+    val x = remember { Animatable(if (returning) -.32f else 1f) }
+    val covers = LocalNavigation.current?.covers
+    var closing by remember { mutableStateOf(false) }
+    val dismiss: () -> Unit = if (animateClose) ({ closing = true }) else onDismissRequest
+    val latestClose by rememberUpdatedState(onDismissRequest)
+    DisposableEffect(covers, x) {
+        val amount = { if (x.value < 0f) 0f else 1f - x.value }
+        covers?.add(amount)
+        onDispose { covers?.remove(amount) }
+    }
+    LaunchedEffect(closing) {
+        x.animateTo(if (closing) 1f else 0f, slideSpec)
+        if (closing) {
+            latestClose()
+            // A pending save can veto dismissal. Restore controls if still mounted.
+            withFrameNanos { }
+            closing = false
+        }
+    }
+    Dialog(onDismissRequest = dismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false,
             dismissOnClickOutside = false, decorFitsSystemWindows = false)) {
         val scheme = MaterialTheme.colorScheme
@@ -58,19 +82,20 @@ internal fun FormPageDialog(
         SideEffect {
             val window = (view.parent as? DialogWindowProvider)?.window
             if (window != null) {
-                window.setWindowAnimations(R.style.FormPageAnimation)
+                window.setDimAmount(0f)
+                window.setWindowAnimations(0)
                 val controller = WindowCompat.getInsetsController(window, window.decorView)
                 val light = scheme.background.luminance() > .5f
                 controller.isAppearanceLightStatusBars = light
                 controller.isAppearanceLightNavigationBars = light
             }
         }
-        Surface(Modifier.fillMaxSize(), color = scheme.background, contentColor = scheme.onBackground) {
-            Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().imePadding(),
+        Surface(Modifier.fillMaxSize().formWindow { x.value }, color = scheme.background, contentColor = scheme.onBackground) {
+            Column(Modifier.fillMaxSize().mountains().graphicsLayer { translationX = size.width * x.value }.safeDrawingPadding().imePadding(),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.widthIn(max = 640.dp).fillMaxWidth().heightIn(min = 56.dp)
                     .padding(start = 6.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    BackDisc(onDismissRequest)
+                    BackDisc(dismiss)
                     Box(Modifier.weight(1f).padding(start = 4.dp, top = 8.dp, bottom = 8.dp)) {
                         ProvideTextStyle(MaterialTheme.typography.titleLarge) { title() }
                     }
@@ -78,14 +103,18 @@ internal fun FormPageDialog(
                 HorizontalDivider(color = scheme.outlineVariant)
                 Box(Modifier.weight(1f).widthIn(max = 640.dp).fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    ProvideTextStyle(MaterialTheme.typography.bodyMedium) { text() }
+                    CompositionLocalProvider(LocalReturningForm provides false) {
+                        ProvideTextStyle(MaterialTheme.typography.bodyMedium) { text() }
+                    }
                 }
                 HorizontalDivider(color = scheme.outlineVariant)
                 FlowRow(Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    dismissButton()
-                    Spacer(Modifier.width(8.dp))
-                    confirmButton()
+                    CompositionLocalProvider(LocalFormClose provides dismiss) {
+                        dismissButton()
+                        Spacer(Modifier.width(8.dp))
+                        confirmButton()
+                    }
                 }
             }
         }

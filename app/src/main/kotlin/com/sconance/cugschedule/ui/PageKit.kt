@@ -1,4 +1,5 @@
 package com.sconance.cugschedule.ui
+import androidx.compose.ui.graphics.luminance
 
 import android.content.SharedPreferences
 import androidx.compose.foundation.*
@@ -76,18 +77,19 @@ internal enum class Mark(val tint: Long) {
 }
 
 @Composable
-internal fun MarkIcon(mark: Mark) {
+internal fun MarkIcon(mark: Mark, plain:Boolean=false) {
     val tint = Color(mark.tint)
-    Canvas(Modifier.size(40.dp).background(tint, RoundedCornerShape(13.dp)).padding(8.dp)) {
+    val ink = if (!plain) Color.White else if (LocalGlass.current || MaterialTheme.colorScheme.surface.luminance()<.4f) MaterialTheme.colorScheme.primary else tint
+    Canvas(if(plain) Modifier.size(23.dp) else Modifier.size(40.dp).background(tint, RoundedCornerShape(13.dp)).padding(8.dp)) {
         val u = size.width / 24f
         fun point(x: Int, y: Int) = Offset(x*u, y*u)
         fun line(a: Int,b: Int,c: Int,d: Int) =
-            drawLine(Color.White, point(a,b), point(c,d), 1.8f*u, StrokeCap.Round)
-        fun dot(x: Int,y: Int) = drawCircle(Color.White, 2.7f*u, point(x,y))
+            drawLine(ink, point(a,b), point(c,d), 1.8f*u, StrokeCap.Round)
+        fun dot(x: Int,y: Int) = drawCircle(ink, 2.7f*u, point(x,y))
         val outline = androidx.compose.ui.graphics.drawscope.Stroke(1.7f*u)
         when (mark) {
             Mark.Calendar, Mark.File, Mark.Exam -> {
-                drawRoundRect(Color.White, point(3,4), androidx.compose.ui.geometry.Size(18*u,17*u),
+                drawRoundRect(ink, point(3,4), androidx.compose.ui.geometry.Size(18*u,17*u),
                     androidx.compose.ui.geometry.CornerRadius(3*u), style = outline)
                 when (mark) {
                     Mark.Calendar -> { line(3,9,21,9); line(8,2,8,6); line(16,2,16,6); line(8,14,11,14) }
@@ -95,13 +97,13 @@ internal fun MarkIcon(mark: Mark) {
                     else -> { line(7,12,11,16); line(11,16,17,9) }
                 }
             }
-            Mark.Palette -> { drawCircle(Color.White, 9*u, style = outline); dot(9,9); dot(16,11); dot(10,16) }
+            Mark.Palette -> { drawCircle(ink, 9*u, style = outline); dot(9,9); dot(16,11); dot(10,16) }
             Mark.Share -> { dot(5,12); dot(18,5); dot(18,19); line(5,12,18,5); line(5,12,18,19) }
             Mark.Clear -> {
                 line(4,6,20,6); line(9,3,15,3); line(6,6,7,21); line(18,6,17,21)
                 line(7,21,17,21); line(10,10,10,17); line(14,10,14,17)
             }
-            Mark.Info -> { drawCircle(Color.White, 9*u, style = outline); line(12,8,12,8); line(12,12,12,16) }
+            Mark.Info -> { drawCircle(ink, 9*u, style = outline); line(12,8,12,8); line(12,12,12,16) }
             Mark.Import, Mark.Update -> {
                 val up = mark == Mark.Update
                 val y = if (up) 4 else 16

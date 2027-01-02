@@ -6,8 +6,9 @@
     <string name="widget_clock">今日课程</string>
     <string name="widget_more">⋯</string>
     <string name="widget_page">下一页</string>
-    <string name="widget_prev">‹</string>
-    <string name="widget_forward">›</string>
+    <string name="widget_prev">上周</string>
+    <string name="widget_forward">下周</string>
     <string name="widget_prev_label">上一周</string>
     <string name="widget_next_label">下一周</string>
+    <string name="widget_current">本周</string>
 </resources>

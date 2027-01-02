@@ -83,7 +83,7 @@ internal fun ExamEditor(active: Timetable?, entries: List<ExamTable>, current: E
             modifier, label = { Text(examFields.getValue(key)) }, singleLine = key != "ksbz")
     }
 
-    Column(Modifier.fillMaxSize().mountains().safeDrawingPadding().imePadding().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().slidePage(2).safeDrawingPadding().imePadding().padding(16.dp)) {
         PageTitle(if (original == null) "手动添加考试" else "编辑考试", requestClose)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             FormSection("考试信息")

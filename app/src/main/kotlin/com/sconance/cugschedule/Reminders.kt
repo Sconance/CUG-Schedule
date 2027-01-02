@@ -149,7 +149,7 @@ private suspend fun Context.rebuild(command:String) {
     }
     val items = agenda(r,window=now.toLocalDate()).items
     val unique = items.distinctBy { it.id }
-    val valid = items.filter { r.on(it.kind) && r[it.override]!="off" && it.end>now }.associateBy { it.id }
+    val valid = unique.filter { r.on(it.kind) && r[it.override]!="off" && it.end>now }.associateBy { it.id }
     manager.activeNotifications.filter { it.notification.channelId in listOf(CLASS,EXAM) && it.tag!="preview" && it.tag !in valid }
         .forEach { manager.cancel(it.tag,it.id) }
     val midnight=now.toLocalDate().plusDays(1).atStartOfDay()
@@ -158,6 +158,7 @@ private suspend fun Context.rebuild(command:String) {
     val last = history.getLong("checked",0)
     val cutoff = maxOf(now.minusHours(2).millis(),last.takeIf { it in 1..now.millis() } ?: now.withSecond(0).withNano(0).millis())
     val sent = mutableSetOf<String>()
+    val stamp=now.format(java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm"))
     fun due(key:String,at:LocalDateTime):Boolean {
         consider(at)
         if(at>now || at.millis()<cutoff || history.contains(key)) return false
@@ -170,7 +171,6 @@ private suspend fun Context.rebuild(command:String) {
         consider(at)
         if (!alert.timely(now) || !due(alert.key,at) || !sent.add(event.id)) continue
         val fields = event.fields(now)
-        val stamp=now.format(java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm"))
         val records=diag.getString("deliveries","").orEmpty().lines()
         showNotice(event.kind,render(r[event.kind+".title"],fields).ifBlank { event.name },render(r[event.kind+".body"],fields),event)
         diag.edit { putString("deliveries",(listOf("$stamp  ${event.name.take(40)}")+records).take(20).joinToString("\n")) }

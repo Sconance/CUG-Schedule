@@ -43,6 +43,15 @@ internal val examScript = """
 """
 
 data class Exam(val fields: Map<String, String>) : java.io.Serializable {
+    @Transient private var parsed: TimedExam? = null
+    @Transient @Volatile private var resolved = false
+    internal fun timing(): TimedExam? {
+        if (!resolved) {
+            parsed = parseTiming()
+            resolved = true
+        }
+        return parsed
+    }
     val name get() = fields.getValue("kcmc")
     val time get() = fields.getValue("kssj")
     val term get() = "${fields["xnmc"]} 学年第 ${fields["xqmmc"]} 学期"
@@ -75,7 +84,9 @@ private val range = Regex("""(\d{4}-\d\d-\d\d)\s*[(（]?\s*(\d{1,2}):(\d\d)\s*[-
 
 internal data class TimedExam(val exam: Exam, val date: LocalDate, val start: LocalTime, val end: LocalTime)
 
-internal fun Exam.timed(): TimedExam? {
+internal fun Exam.timed(): TimedExam? = timing()
+
+private fun Exam.parseTiming(): TimedExam? {
     val (date, h, m, eh, em) = range.matchEntire(time.trim())?.destructured ?: return null
     return runCatching {
         TimedExam(this, LocalDate.parse(date), LocalTime.of(h.toInt(), m.toInt()),

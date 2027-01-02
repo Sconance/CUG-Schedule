@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Sconance/CUG-Schedule/releases/download/v0.4.0-beta.8/CUG-Schedule-v0.4.0-beta.8.apk"><strong>下载 Beta 8</strong></a> ·
+  <a href="https://github.com/Sconance/CUG-Schedule/releases/download/v0.4.0-beta.9/CUG-Schedule-v0.4.0-beta.9.apk"><strong>下载 Beta 9</strong></a> ·
   <a href="https://github.com/Sconance/CUG-Schedule/releases">版本发布</a> ·
   <a href="#快速上手">快速上手</a> ·
   <a href="docs/import.md">导入指南</a> ·
@@ -53,7 +53,7 @@
 
 ## 快速上手
 
-[下载 CUG 课程表 Beta 8](https://github.com/Sconance/CUG-Schedule/releases/tag/v0.4.0-beta.8)，在 Android 8.0 及以上设备打开 APK 安装。
+[下载 CUG 课程表 Beta 9](https://github.com/Sconance/CUG-Schedule/releases/tag/v0.4.0-beta.9)，在 Android 8.0 及以上设备打开 APK 安装。
 
 1. 点击「导入课表」，或从「⋮ → 导入与同步」进入教务导入。登录[地大信息门户](https://i.cug.edu.cn/)，进入「教务管理」。
 2. 用底部「一键导入课表」或「一键导入考试」获取本学期安排。也可在「信息查询」里打开个人课表的表格视图或考试信息查询，查到结果后点「从当前导入」，应用会识别页面类型。
